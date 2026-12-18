@@ -1,0 +1,2807 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HIJAIYAH GESTURE GAME - Belajar Huruf Hijaiyah dengan Gerakan Tangan</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Fredoka & Noto Naskh Arabic / Amiri -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Fredoka:wght@400;500;600;700&family=Noto+Naskh+Arabic:wght@700&display=swap" rel="stylesheet" />
+
+  <!-- MediaPipe Hands (loaded safely with runtime guards) -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <!-- Tone.js (loaded safely with Web Audio fallback) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+  <style>
+    body {
+      font-family: 'Fredoka', sans-serif;
+      overflow-x: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .arabic-letter {
+      font-family: 'Noto Naskh Arabic', 'Amiri', serif;
+      line-height: 1.35;
+      direction: rtl;
+    }
+
+    .arabic-harakat {
+      line-height: 1.72;
+      padding-top: 0.1em;
+      padding-bottom: 0.12em;
+    }
+
+    .btn-3d {
+      transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease;
+    }
+    .btn-3d:active {
+      transform: translateY(4px);
+    }
+
+    /* Flying Hijaiyah Answer Cards */
+    .hijaiyah-card {
+      position: absolute;
+      will-change: transform, left, top;
+      touch-action: manipulation;
+      transition: box-shadow 0.22s ease, border-color 0.2s ease, background-color 0.2s ease;
+      box-shadow: 0 10px 0 rgba(14, 116, 144, 0.22), 0 18px 30px rgba(0, 0, 0, 0.14);
+    }
+
+    .hijaiyah-card.hovered,
+    .hijaiyah-card:hover {
+      border-color: #facc15;
+      background-color: #fefce8;
+      box-shadow: 0 12px 0 #eab308, 0 22px 38px rgba(250, 204, 21, 0.55);
+      z-index: 25;
+    }
+
+    @keyframes wingFlapLeft {
+      0%, 100% { transform: rotate(-14deg) scaleY(1); }
+      50% { transform: rotate(18deg) scaleY(0.88); }
+    }
+    @keyframes wingFlapRight {
+      0%, 100% { transform: rotate(14deg) scaleY(1); }
+      50% { transform: rotate(-18deg) scaleY(0.88); }
+    }
+    .wing-left {
+      transform-origin: right center;
+      animation: wingFlapLeft 0.85s ease-in-out infinite;
+    }
+    .wing-right {
+      transform-origin: left center;
+      animation: wingFlapRight 0.85s ease-in-out infinite;
+    }
+
+    .hijaiyah-card.correct-card {
+      border-color: #10b981 !important;
+      background-color: #d1fae5 !important;
+      box-shadow: 0 12px 0 #059669, 0 0 40px rgba(16, 185, 129, 0.7) !important;
+    }
+
+    .hijaiyah-card.wrong-card {
+      animation: gentleWobble 0.55s ease-in-out;
+      border-color: #fb923c !important;
+      background-color: #ffedd5 !important;
+    }
+
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+    .animate-float {
+      animation: floatSlow 4s ease-in-out infinite;
+    }
+
+    @keyframes swayLantern {
+      0%, 100% { transform: rotate(-4deg); }
+      50% { transform: rotate(4deg); }
+    }
+    .animate-lantern {
+      transform-origin: top center;
+      animation: swayLantern 3.6s ease-in-out infinite;
+    }
+
+    @keyframes gentleWobble {
+      0%, 100% { transform: translate(-50%, -50%) rotate(0deg); }
+      25% { transform: translate(calc(-50% - 10px), -50%) rotate(-3deg); }
+      50% { transform: translate(calc(-50% + 10px), -50%) rotate(3deg); }
+      75% { transform: translate(calc(-50% - 6px), -50%) rotate(-2deg); }
+    }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.85) translateY(16px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-pop-in {
+      animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    #webcam-video {
+      transform: scaleX(-1);
+      object-fit: cover;
+    }
+
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #e0f2fe;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #38bdf8;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+
+<body class="min-h-screen bg-gradient-to-b from-sky-300 via-sky-100 to-emerald-100 text-slate-800 relative selection:bg-yellow-300">
+
+  <!-- 1. LIVE WEBCAM BACKGROUND & HAND / CONFETTI OVERLAY CANVASES -->
+  <div id="camera-stage" class="fixed inset-0 z-0 pointer-events-none overflow-hidden">
+    <video id="webcam-video" autoplay playsinline muted class="w-full h-full opacity-0 transition-opacity duration-500"></video>
+    <div id="ar-backdrop-veil" class="absolute inset-0 bg-gradient-to-b from-sky-200/75 via-white/60 to-emerald-100/75 transition-opacity duration-500"></div>
+    <canvas id="hand-canvas" class="absolute inset-0 w-full h-full"></canvas>
+    <canvas id="confetti-canvas" class="absolute inset-0 w-full h-full z-40"></canvas>
+  </div>
+
+  <!-- Persistent unlocked audio element for child voice-over playback -->
+  <audio id="tts-audio-player" preload="auto" class="hidden"></audio>
+
+  <!-- 2. VIRTUAL INDEX FINGER CURSOR WITH CIRCULAR DWELL PROGRESS RING -->
+  <div id="virtual-cursor" class="fixed z-50 pointer-events-none hidden -translate-x-1/2 -translate-y-1/2" style="left: 50%; top: 50%;">
+    <div class="relative w-20 h-20 flex items-center justify-center">
+      <svg class="w-20 h-20 -rotate-90 drop-shadow-md" viewBox="0 0 80 80">
+        <circle cx="40" cy="40" r="32" stroke="rgba(255,255,255,0.8)" stroke-width="7" fill="rgba(250, 204, 21, 0.2)" />
+        <circle id="cursor-progress-ring" cx="40" cy="40" r="32" stroke="#10b981" stroke-width="7" stroke-linecap="round" fill="none"
+          stroke-dasharray="201.06" stroke-dashoffset="201.06" />
+      </svg>
+      <div id="cursor-core" class="absolute w-7 h-7 rounded-full bg-gradient-to-tr from-orange-500 to-yellow-300 border-4 border-white shadow-lg flex items-center justify-center">
+        <span class="w-2 h-2 rounded-full bg-white"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. DECORATIVE ISLAMIC SKY ELEMENTS -->
+  <div class="fixed inset-0 z-0 pointer-events-none overflow-hidden" aria-hidden="true">
+    <svg class="absolute top-16 left-4 sm:left-10 w-16 h-16 sm:w-24 sm:h-24 text-yellow-300 drop-shadow-md animate-float opacity-85" viewBox="0 0 100 100" fill="currentColor">
+      <path d="M58 12A36 36 0 1 0 88 66A28 28 0 1 1 58 12Z" />
+      <polygon points="78,20 81,27 88,27 82,32 84,39 78,34 72,39 74,32 68,27 75,27" fill="#FEF08A" />
+      <circle cx="65" cy="14" r="2.5" fill="#FEF08A" />
+    </svg>
+
+    <div class="hidden md:flex gap-5 absolute top-0 right-12 opacity-90">
+      <svg class="w-12 h-28 animate-lantern" viewBox="0 0 60 140">
+        <line x1="30" y1="0" x2="30" y2="35" stroke="#D97706" stroke-width="3" />
+        <polygon points="18,45 42,45 48,60 12,60" fill="#F59E0B" />
+        <rect x="14" y="60" width="32" height="44" rx="6" fill="#FEF08A" stroke="#D97706" stroke-width="3" />
+        <circle cx="30" cy="82" r="9" fill="#FB923C" opacity="0.8" />
+        <polygon points="12,104 48,104 36,122 24,122" fill="#F59E0B" />
+        <circle cx="30" cy="128" r="4" fill="#D97706" />
+      </svg>
+      <svg class="w-10 h-24 animate-lantern" style="animation-delay: 0.8s" viewBox="0 0 60 140">
+        <line x1="30" y1="0" x2="30" y2="25" stroke="#059669" stroke-width="3" />
+        <polygon points="18,35 42,35 48,50 12,50" fill="#10B981" />
+        <rect x="14" y="50" width="32" height="40" rx="6" fill="#A7F3D0" stroke="#059669" stroke-width="3" />
+        <polygon points="12,90 48,90 36,108 24,108" fill="#10B981" />
+      </svg>
+    </div>
+
+    <svg class="absolute top-24 right-1/4 w-32 h-16 text-white/80 animate-float" style="animation-delay: 1.2s" viewBox="0 0 120 60" fill="currentColor">
+      <path d="M25 50h70a20 20 0 0 0 4-39.6A28 28 0 0 0 45 14a22 22 0 0 0-20 36z" />
+    </svg>
+
+    <svg class="absolute bottom-0 left-0 w-full h-24 sm:h-32 text-emerald-500/20" preserveAspectRatio="none" viewBox="0 0 1440 160" fill="currentColor">
+      <path d="M0,160 L0,115 L120,115 L120,75 Q135,45 150,75 L150,115 L280,115 Q340,35 400,115 L520,115 L520,60 Q532,30 544,60 L544,115 L660,115 Q720,15 780,115 L900,115 L900,65 Q912,35 924,65 L924,115 L1060,115 Q1120,40 1180,115 L1300,115 L1300,70 Q1315,40 1330,70 L1330,115 L1440,115 L1440,160 Z" />
+    </svg>
+  </div>
+
+  <!-- 4. TOP NAVIGATION BAR & STATUS PILLS -->
+  <header class="relative z-30 w-full px-3 sm:px-6 pt-3 pb-2 flex flex-wrap items-center justify-between gap-2">
+    <button id="btn-logo-home" type="button" class="flex items-center gap-2.5 bg-white/90 backdrop-blur-md px-3.5 py-2 rounded-2xl shadow-md border-2 border-sky-200 hover:border-sky-400 transition cursor-pointer">
+      <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-sky-500 text-white font-bold text-xl flex items-center justify-center shadow-inner arabic-letter">ا</span>
+      <div class="text-left">
+        <div class="text-sm sm:text-base font-bold text-sky-900 leading-tight">HIJAIYAH GESTURE</div>
+        <div class="text-[11px] font-medium text-emerald-600 leading-tight">Belajar dengan Gerakan Tangan</div>
+      </div>
+    </button>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <div id="status-camera" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/90 backdrop-blur-md border-2 border-slate-200 shadow-sm text-xs sm:text-sm font-semibold text-slate-600">
+        <span id="dot-camera" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+        <span id="text-camera">Kamera Siap</span>
+      </div>
+
+      <div id="status-hand" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-100/95 backdrop-blur-md border-2 border-amber-300 shadow-sm text-xs sm:text-sm font-semibold text-amber-800">
+        <span id="icon-hand" class="text-base">☝️</span>
+        <span id="text-hand">Arahkan Jari</span>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="btn-toggle-music" type="button" title="Aktifkan/Matikan Musik Latar" class="p-2.5 rounded-2xl bg-white/90 hover:bg-yellow-50 border-2 border-sky-200 shadow-sm text-sky-700 font-bold text-sm flex items-center gap-1.5 transition cursor-pointer">
+        <span id="icon-music">🎵</span>
+        <span class="hidden md:inline text-xs" id="label-music">Musik: Nyala</span>
+      </button>
+
+      <button id="btn-open-teacher" type="button" class="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-orange-400 to-amber-500 hover:from-orange-500 hover:to-amber-600 text-white font-bold text-xs sm:text-sm shadow-md border-b-4 border-orange-600 btn-3d flex items-center gap-1.5 cursor-pointer">
+        <span>⚙️</span>
+        <span>Pengaturan Guru</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 5. MAIN SCREEN CONTAINER -->
+  <main class="relative z-20 max-w-6xl mx-auto px-3 sm:px-6 pb-8 pt-2 flex flex-col items-center justify-center min-h-[calc(100vh-80px)]">
+
+    <!-- SCREEN A: HOME SCREEN -->
+    <section id="screen-home" class="w-full max-w-4xl animate-pop-in">
+      <div class="bg-white/92 backdrop-blur-md rounded-[2rem] p-5 sm:p-8 shadow-2xl border-4 border-sky-200 relative overflow-hidden">
+        <div class="absolute top-0 left-0 right-0 h-2.5 bg-gradient-to-r from-sky-400 via-emerald-400 via-yellow-400 to-orange-400"></div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <!-- Left Mascot Column -->
+          <div class="lg:col-span-5 flex flex-col items-center justify-center text-center">
+            <div class="relative w-52 h-52 sm:w-64 sm:h-64 flex items-center justify-center">
+              <div class="absolute inset-3 rounded-full bg-gradient-to-tr from-sky-200 via-emerald-100 to-yellow-100 animate-pulse"></div>
+              <svg class="relative w-full h-full drop-shadow-xl animate-float" viewBox="0 0 260 240">
+                <defs>
+                  <radialGradient id="skinGrad" cx="40%" cy="35%" r="65%">
+                    <stop offset="0%" stop-color="#FDE6D8" />
+                    <stop offset="100%" stop-color="#F3C1A5" />
+                  </radialGradient>
+                  <linearGradient id="peciGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#34D399" />
+                    <stop offset="100%" stop-color="#059669" />
+                  </linearGradient>
+                  <linearGradient id="hijabGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#FBBF24" />
+                    <stop offset="100%" stop-color="#F97316" />
+                  </linearGradient>
+                  <linearGradient id="shirtBoy" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#38BDF8" />
+                    <stop offset="100%" stop-color="#0284C7" />
+                  </linearGradient>
+                </defs>
+
+                <g transform="translate(18, 22)">
+                  <path d="M22,155 Q60,132 98,155 L106,205 L14,205 Z" fill="url(#shirtBoy)" />
+                  <rect x="52" y="146" width="16" height="32" rx="6" fill="#E0F2FE" />
+                  <circle cx="60" cy="95" r="42" fill="url(#skinGrad)" />
+                  <circle cx="18" cy="98" r="8" fill="#F3C1A5" />
+                  <circle cx="102" cy="98" r="8" fill="#F3C1A5" />
+                  <path d="M22,74 Q60,42 98,74 L95,52 Q60,34 25,52 Z" fill="url(#peciGrad)" />
+                  <path d="M22,72 Q60,64 98,72" stroke="#FEF08A" stroke-width="3" fill="none" />
+                  <circle cx="45" cy="94" r="6" fill="#1E293B" />
+                  <circle cx="47" cy="92" r="2" fill="#FFFFFF" />
+                  <circle cx="75" cy="94" r="6" fill="#1E293B" />
+                  <circle cx="77" cy="92" r="2" fill="#FFFFFF" />
+                  <ellipse cx="36" cy="105" rx="6" ry="3.5" fill="#FDA4AF" opacity="0.7" />
+                  <ellipse cx="84" cy="105" rx="6" ry="3.5" fill="#FDA4AF" opacity="0.7" />
+                  <path d="M48,110 Q60,123 72,110" stroke="#9A3412" stroke-width="3.5" stroke-linecap="round" fill="none" />
+                  <g transform="translate(88, 125)">
+                    <circle cx="14" cy="24" r="13" fill="url(#skinGrad)" />
+                    <rect x="9" y="0" width="9" height="24" rx="4.5" fill="url(#skinGrad)" />
+                    <circle cx="13.5" cy="2" r="4.5" fill="#FACC15" opacity="0.55" />
+                  </g>
+                </g>
+
+                <g transform="translate(128, 30)">
+                  <path d="M12,92 Q12,34 58,34 Q104,34 104,92 L112,188 L4,188 Z" fill="url(#hijabGrad)" />
+                  <circle cx="58" cy="90" r="36" fill="url(#skinGrad)" />
+                  <circle cx="45" cy="89" r="5.5" fill="#1E293B" />
+                  <circle cx="47" cy="87" r="2" fill="#FFFFFF" />
+                  <circle cx="71" cy="89" r="5.5" fill="#1E293B" />
+                  <circle cx="73" cy="87" r="2" fill="#FFFFFF" />
+                  <ellipse cx="37" cy="99" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.75" />
+                  <ellipse cx="79" cy="99" rx="5.5" ry="3" fill="#FDA4AF" opacity="0.75" />
+                  <path d="M48,104 Q58,115 68,104" stroke="#9A3412" stroke-width="3.2" stroke-linecap="round" fill="none" />
+                  <circle cx="58" cy="134" r="7" fill="#34D399" />
+                  <circle cx="58" cy="134" r="3" fill="#FEF08A" />
+                </g>
+              </svg>
+            </div>
+            <span class="mt-1 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold">
+              ✨ Cukup tunjuk huruf yang terbang dengan jari telunjukmu!
+            </span>
+          </div>
+
+          <!-- Right Setup & Start Column -->
+          <div class="lg:col-span-7 flex flex-col gap-4 text-center lg:text-left">
+            <div>
+              <span class="inline-block px-3.5 py-1 rounded-full bg-yellow-300 text-yellow-950 font-bold text-xs uppercase tracking-wider shadow-sm mb-2">
+                🌟 Game Edukasi Anak TK & SD
+              </span>
+              <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-sky-900 tracking-tight leading-tight">
+                HIJAIYAH <span class="text-orange-500">GESTURE</span> GAME
+              </h1>
+              <p class="text-slate-600 text-sm sm:text-base mt-1 font-medium">
+                Belajar mengenal 29 huruf Hijaiyah secara interaktif menggunakan kamera dan gerakan jari telunjuk tanpa mouse atau keyboard!
+              </p>
+            </div>
+
+            <!-- Player Name Input -->
+            <div class="bg-sky-50/90 p-3.5 rounded-2xl border-2 border-sky-200">
+              <label for="input-player-name" class="block text-xs font-bold text-sky-800 uppercase tracking-wide mb-1">
+                Nama Pemain Cilik:
+              </label>
+              <input id="input-player-name" type="text" maxlength="20" value="Sahabat Cilik" placeholder="Tulis namamu di sini..."
+                class="w-full px-4 py-2.5 rounded-xl bg-white border-2 border-sky-300 focus:border-emerald-400 focus:outline-none text-base font-bold text-slate-800" />
+            </div>
+
+            <!-- Level Quick Selector -->
+            <div id="home-level-selector" class="space-y-2.5">
+              <div>
+                <div class="text-xs font-bold text-sky-800 uppercase tracking-wide mb-1.5">Pilih Level Huruf Hijaiyah:</div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button type="button" data-level="1" class="level-pill p-2.5 rounded-2xl border-2 border-emerald-500 bg-emerald-50 text-emerald-900 font-bold text-xs text-center shadow-sm transition cursor-pointer">
+                    <div class="text-sm sm:text-base pointer-events-none">🌱 Level 1</div>
+                    <div class="text-[11px] font-medium opacity-80 pointer-events-none">4 Pilihan Dasar</div>
+                  </button>
+                  <button type="button" data-level="2" class="level-pill p-2.5 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-sky-300 transition cursor-pointer">
+                    <div class="text-sm sm:text-base pointer-events-none">🌿 Level 2</div>
+                    <div class="text-[11px] font-medium opacity-80 pointer-events-none">6 Pilihan Huruf</div>
+                  </button>
+                  <button type="button" data-level="3" class="level-pill p-2.5 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-sky-300 transition cursor-pointer">
+                    <div class="text-sm sm:text-base pointer-events-none">🚀 Level 3</div>
+                    <div class="text-[11px] font-medium opacity-80 pointer-events-none">29 Huruf Acak</div>
+                  </button>
+                  <button type="button" data-level="4" class="level-pill p-2.5 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-sky-300 transition cursor-pointer">
+                    <div class="text-sm sm:text-base pointer-events-none">⚡ Level 4</div>
+                    <div class="text-[11px] font-medium opacity-80 pointer-events-none">Tantangan Waktu</div>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div class="text-xs font-bold text-orange-600 uppercase tracking-wide mb-1.5">✨ Level Tanda Baca (Harakat):</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  <button type="button" data-level="5" class="level-pill p-2 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-amber-300 transition cursor-pointer flex items-center justify-center gap-2">
+                    <span class="arabic-letter arabic-harakat text-2xl text-amber-600 pointer-events-none">بَ</span>
+                    <div class="text-left pointer-events-none">
+                      <div class="text-xs font-extrabold">Level 5</div>
+                      <div class="text-[10px] font-medium opacity-80">Fathah (a)</div>
+                    </div>
+                  </button>
+                  <button type="button" data-level="6" class="level-pill p-2 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-sky-300 transition cursor-pointer flex items-center justify-center gap-2">
+                    <span class="arabic-letter arabic-harakat text-2xl text-sky-600 pointer-events-none">بِ</span>
+                    <div class="text-left pointer-events-none">
+                      <div class="text-xs font-extrabold">Level 6</div>
+                      <div class="text-[10px] font-medium opacity-80">Kasrah (i)</div>
+                    </div>
+                  </button>
+                  <button type="button" data-level="7" class="level-pill p-2 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-indigo-300 transition cursor-pointer flex items-center justify-center gap-2">
+                    <span class="arabic-letter arabic-harakat text-2xl text-indigo-600 pointer-events-none">بُ</span>
+                    <div class="text-left pointer-events-none">
+                      <div class="text-xs font-extrabold">Level 7</div>
+                      <div class="text-[10px] font-medium opacity-80">Dhommah (u)</div>
+                    </div>
+                  </button>
+                  <button type="button" data-level="8" class="level-pill p-2 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-pink-300 transition cursor-pointer flex items-center justify-center gap-2">
+                    <span class="arabic-letter arabic-harakat text-2xl text-pink-600 pointer-events-none">بً</span>
+                    <div class="text-left pointer-events-none">
+                      <div class="text-xs font-extrabold">Level 8</div>
+                      <div class="text-[10px] font-medium opacity-80">Tanwin (an/in/un)</div>
+                    </div>
+                  </button>
+                  <button type="button" data-level="9" class="level-pill p-2 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-teal-300 transition cursor-pointer flex items-center justify-center gap-2">
+                    <span class="arabic-letter arabic-harakat text-xl text-teal-600 pointer-events-none">أَبْ</span>
+                    <div class="text-left pointer-events-none">
+                      <div class="text-xs font-extrabold">Level 9</div>
+                      <div class="text-[10px] font-medium opacity-80">Sukun & Tasydid</div>
+                    </div>
+                  </button>
+                  <button type="button" data-level="10" class="level-pill p-2 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 font-bold text-xs text-center hover:border-orange-300 transition cursor-pointer flex items-center justify-center gap-2">
+                    <span class="text-xl pointer-events-none">👑</span>
+                    <div class="text-left pointer-events-none">
+                      <div class="text-xs font-extrabold">Level 10</div>
+                      <div class="text-[10px] font-medium opacity-80">Master Harakat</div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Primary CTA Button: MULAI BERMAIN -->
+            <div class="pt-1 flex flex-col sm:flex-row gap-3">
+              <button id="btn-start-game" type="button" class="flex-1 py-4 px-6 rounded-3xl bg-gradient-to-r from-emerald-400 via-teal-400 to-sky-500 hover:from-emerald-500 hover:to-sky-600 text-white font-extrabold text-xl sm:text-2xl shadow-xl border-b-8 border-emerald-700 btn-3d flex items-center justify-center gap-3 cursor-pointer">
+                <span id="start-btn-icon">📷</span>
+                <span id="start-btn-text">MULAI BERMAIN</span>
+              </button>
+            </div>
+
+            <!-- Camera Troubleshooting / Fallback Notice -->
+            <div id="camera-error-box" class="hidden p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-left text-xs sm:text-sm text-amber-900">
+              <div class="font-bold flex items-center gap-1.5 text-amber-800 mb-1">
+                <span>⚠️</span>
+                <span id="camera-error-title">Kamera Tidak Terdeteksi atau Izin Ditolak</span>
+              </div>
+              <p id="camera-error-desc" class="mb-2.5 leading-relaxed">
+                Pastikan webcam terpasang dan izinkan akses kamera pada ikon gembok di bilah alamat browser. Kamu tetap bisa langsung bermain menggunakan sentuhan layar atau klik mouse!
+              </p>
+              <button id="btn-play-fallback" type="button" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-amber-950 font-bold text-xs sm:text-sm shadow cursor-pointer">
+                ▶️ Lanjutkan Mode Sentuh / Mouse
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCREEN B: ACTIVE GAMEPLAY SCREEN -->
+    <section id="screen-game" class="hidden w-full max-w-5xl flex flex-col gap-4 animate-pop-in">
+      <!-- Top Gameplay HUD -->
+      <div class="bg-white/92 backdrop-blur-md rounded-3xl p-3 sm:p-4 shadow-lg border-2 border-sky-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-2xl bg-yellow-300 flex items-center justify-center text-xl shadow-inner">👦</div>
+          <div>
+            <div id="hud-player-name" class="font-bold text-sky-950 text-sm sm:text-base leading-tight">Sahabat Cilik</div>
+            <div id="hud-level-label" class="text-xs font-semibold text-emerald-600">Level 1 • Mengenal Huruf Dasar</div>
+          </div>
+        </div>
+
+        <div class="flex-1 min-w-[160px] max-w-xs">
+          <div class="flex justify-between text-xs font-bold text-slate-600 mb-1">
+            <span id="hud-question-counter">Soal 1 / 10</span>
+            <span id="hud-progress-percent">10%</span>
+          </div>
+          <div class="w-full h-3.5 bg-sky-100 rounded-full overflow-hidden border border-sky-200">
+            <div id="hud-progress-bar" class="h-full bg-gradient-to-r from-emerald-400 to-sky-500 rounded-full transition-all duration-500" style="width: 10%"></div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+          <div id="hud-timer-box" class="hidden px-3 py-1.5 rounded-2xl bg-orange-100 border-2 border-orange-300 text-orange-800 font-extrabold text-sm flex items-center gap-1">
+            <span>⏱️</span>
+            <span id="hud-timer-value">15d</span>
+          </div>
+
+          <div class="px-3 py-1.5 rounded-2xl bg-emerald-100 border border-emerald-300 text-emerald-800 font-bold text-xs sm:text-sm" title="Jawaban Benar">
+            ✅ <span id="hud-correct">0</span>
+          </div>
+
+          <div class="px-3 py-1.5 rounded-2xl bg-rose-100 border border-rose-300 text-rose-800 font-bold text-xs sm:text-sm" title="Jawaban Salah">
+            ❌ <span id="hud-wrong">0</span>
+          </div>
+
+          <div class="px-3.5 py-1.5 rounded-2xl bg-yellow-300 border-2 border-yellow-400 text-yellow-950 font-extrabold text-sm sm:text-base shadow-sm">
+            ⭐ <span id="hud-score">0</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Target Question Prompt Card -->
+      <div class="flex flex-col items-center justify-center my-1">
+        <div class="bg-white/95 backdrop-blur-md rounded-[2rem] px-6 py-4 sm:px-10 sm:py-5 shadow-xl border-4 border-yellow-300 flex flex-col sm:flex-row items-center gap-4 sm:gap-7 relative">
+          <button id="btn-repeat-audio" type="button" title="Dengarkan Ulang Huruf" class="w-14 h-14 rounded-2xl bg-sky-400 hover:bg-sky-500 text-white text-2xl shadow-md border-b-4 border-sky-600 btn-3d flex items-center justify-center cursor-pointer">
+            🔊
+          </button>
+
+          <div class="text-center">
+            <div class="text-xs sm:text-sm font-bold text-orange-500 uppercase tracking-wider">
+              Arahkan Jari Telunjuk ke Huruf:
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-3 sm:gap-4 mt-1">
+              <span id="question-arabic" class="arabic-letter text-6xl sm:text-7xl font-bold text-sky-950 drop-shadow-sm">ا</span>
+              <div class="flex flex-col items-center sm:items-start gap-1">
+                <span id="question-latin" class="px-4 py-1.5 rounded-2xl bg-sky-100 text-sky-900 font-extrabold text-2xl sm:text-3xl border-2 border-sky-200">
+                  Alif
+                </span>
+                <span id="question-harakat-badge" class="hidden px-3 py-0.5 rounded-full text-xs font-extrabold border shadow-sm">
+                  Fathah (ـَ)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div id="feedback-banner" class="hidden sm:flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-50 border-2 border-emerald-300 text-emerald-800 font-bold text-sm">
+            <span id="feedback-emoji" class="text-xl">🌟</span>
+            <span id="feedback-text">Tahan jari atau klik pada huruf terbang!</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Flying Answer Choice Sky Arena -->
+      <div id="choices-grid" class="relative w-full max-w-5xl h-[350px] sm:h-[410px] md:h-[440px] mx-auto select-none">
+        <!-- Dynamically populated flying Hijaiyah cards -->
+      </div>
+    </section>
+
+    <!-- SCREEN C: FINAL RESULTS & REWARDS SCREEN -->
+    <section id="screen-results" class="hidden w-full max-w-2xl animate-pop-in">
+      <div class="bg-white/95 backdrop-blur-md rounded-[2.2rem] p-6 sm:p-8 shadow-2xl border-4 border-yellow-300 text-center relative overflow-hidden">
+        <div class="absolute top-0 left-0 right-0 h-3 bg-gradient-to-r from-yellow-400 via-orange-400 to-emerald-400"></div>
+
+        <div id="result-stars" class="flex items-center justify-center gap-3 text-5xl sm:text-6xl my-2 drop-shadow-md">
+          <span>⭐</span><span>⭐</span><span>⭐</span>
+        </div>
+
+        <h2 class="text-3xl sm:text-4xl font-extrabold text-sky-900">Masya Allah, Hebat!</h2>
+        <p id="result-subtitle" class="text-slate-600 font-semibold text-base sm:text-lg mt-1">
+          Kamu telah menyelesaikan tantangan huruf Hijaiyah!
+        </p>
+
+        <div class="mt-5 bg-sky-50/90 rounded-3xl p-4 sm:p-5 border-2 border-sky-200">
+          <div class="text-sm font-bold text-sky-700 uppercase">Pemain</div>
+          <div id="result-player-name" class="text-2xl font-extrabold text-sky-950 mb-4">Sahabat Cilik</div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div class="bg-white p-3 rounded-2xl border border-yellow-300 shadow-sm">
+              <div class="text-xs font-bold text-slate-500">Total Skor</div>
+              <div id="result-score" class="text-2xl font-extrabold text-orange-500">100</div>
+            </div>
+            <div class="bg-white p-3 rounded-2xl border border-emerald-300 shadow-sm">
+              <div class="text-xs font-bold text-slate-500">Benar</div>
+              <div id="result-correct" class="text-2xl font-extrabold text-emerald-600">10</div>
+            </div>
+            <div class="bg-white p-3 rounded-2xl border border-rose-300 shadow-sm">
+              <div class="text-xs font-bold text-slate-500">Salah</div>
+              <div id="result-wrong" class="text-2xl font-extrabold text-rose-500">0</div>
+            </div>
+            <div class="bg-white p-3 rounded-2xl border border-sky-300 shadow-sm">
+              <div class="text-xs font-bold text-slate-500">Keberhasilan</div>
+              <div id="result-accuracy" class="text-2xl font-extrabold text-sky-600">100%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
+          <button id="btn-play-again" type="button" class="flex-1 py-4 px-6 rounded-3xl bg-gradient-to-r from-emerald-400 to-sky-500 hover:from-emerald-500 hover:to-sky-600 text-white font-extrabold text-xl shadow-lg border-b-8 border-emerald-700 btn-3d cursor-pointer">
+            🔄 MAIN LAGI
+          </button>
+          <button id="btn-back-home" type="button" class="py-4 px-6 rounded-3xl bg-yellow-300 hover:bg-yellow-400 text-yellow-950 font-extrabold text-lg shadow-md border-b-8 border-yellow-500 btn-3d cursor-pointer">
+            🏠 Menu Utama
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 6. TEACHER SETTINGS & GAME HISTORY MODAL -->
+  <div id="modal-teacher" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div class="bg-white rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl border-4 border-sky-300 overflow-hidden animate-pop-in">
+      <div class="px-5 py-4 bg-gradient-to-r from-sky-500 to-emerald-500 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <span class="text-2xl">👩‍🏫</span>
+          <div>
+            <h3 class="text-lg sm:text-xl font-extrabold">Pengaturan Guru & Laporan Belajar</h3>
+            <p class="text-xs text-sky-100">Sesuaikan tingkat kesulitan, huruf latihan, waktu, dan pantau hasil anak</p>
+          </div>
+        </div>
+        <button id="btn-close-teacher" type="button" class="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 text-white font-bold text-lg flex items-center justify-center cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <div class="flex border-b border-slate-200 bg-sky-50 px-5 pt-2 gap-2">
+        <button id="tab-settings-btn" type="button" class="px-4 py-2 rounded-t-xl bg-white text-sky-900 font-bold text-sm border-t-2 border-x-2 border-sky-200 cursor-pointer">
+          ⚙️ Pengaturan Permainan
+        </button>
+        <button id="tab-history-btn" type="button" class="px-4 py-2 rounded-t-xl bg-sky-100/70 text-slate-600 hover:text-sky-900 font-bold text-sm cursor-pointer">
+          📊 Hasil Permainan Anak
+        </button>
+      </div>
+
+      <div id="tab-settings-content" class="p-5 overflow-y-auto space-y-5 flex-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <label class="block text-xs font-bold text-slate-600 uppercase mb-1.5">Level Permainan</label>
+            <select id="set-level" class="w-full p-2.5 rounded-xl border-2 border-sky-200 bg-white font-bold text-sm text-slate-800">
+              <optgroup label="Huruf Hijaiyah">
+                <option value="1">Level 1: Huruf Dasar (4 Pilihan)</option>
+                <option value="2">Level 2: Huruf Hijaiyah (6 Pilihan)</option>
+                <option value="3">Level 3: Tantangan Acak 29 Huruf</option>
+                <option value="4">Level 4: Tantangan Cepat (Waktu)</option>
+              </optgroup>
+              <optgroup label="Tanda Baca (Harakat)">
+                <option value="5">Level 5: Harakat Fathah (ـَ)</option>
+                <option value="6">Level 6: Harakat Kasrah (ـِ)</option>
+                <option value="7">Level 7: Harakat Dhommah (ـُ)</option>
+                <option value="8">Level 8: Tanwin (ـً ـٍ ـٌ)</option>
+                <option value="9">Level 9: Sukun &amp; Tasydid (ـْ ـّ)</option>
+                <option value="10">Level 10: Master Harakat (Campuran)</option>
+              </optgroup>
+            </select>
+          </div>
+
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <label class="block text-xs font-bold text-slate-600 uppercase mb-1.5">Jumlah Soal</label>
+            <select id="set-question-count" class="w-full p-2.5 rounded-xl border-2 border-sky-200 bg-white font-bold text-sm text-slate-800">
+              <option value="5">5 Soal (Singkat)</option>
+              <option value="10" selected>10 Soal (Standar)</option>
+              <option value="15">15 Soal (Latihan)</option>
+              <option value="20">20 Soal (Mahir)</option>
+              <option value="29">29 Soal (Semua Huruf)</option>
+            </select>
+          </div>
+
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <label class="block text-xs font-bold text-slate-600 uppercase mb-1.5">Batas Waktu Menjawab</label>
+            <select id="set-time-limit" class="w-full p-2.5 rounded-xl border-2 border-sky-200 bg-white font-bold text-sm text-slate-800">
+              <option value="0">Tanpa Batas Waktu (Santai)</option>
+              <option value="20">20 Detik per Soal</option>
+              <option value="15">15 Detik per Soal</option>
+              <option value="10">10 Detik per Soal (Cepat)</option>
+            </select>
+          </div>
+
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <label class="block text-xs font-bold text-slate-600 uppercase mb-1.5">Kecepatan Tahan Jari (Dwell)</label>
+            <select id="set-dwell-time" class="w-full p-2.5 rounded-xl border-2 border-sky-200 bg-white font-bold text-sm text-slate-800">
+              <option value="550">Cepat (0.55 Detik)</option>
+              <option value="800" selected>Normal (0.8 Detik)</option>
+              <option value="1100">Stabil / Pemula (1.1 Detik)</option>
+            </select>
+          </div>
+
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <label class="block text-xs font-bold text-slate-600 uppercase mb-1.5">Gerakan Kartu Terbang</label>
+            <select id="set-flight-speed" class="w-full p-2.5 rounded-xl border-2 border-sky-200 bg-white font-bold text-sm text-slate-800">
+              <option value="gentle">Terbang Lembut (TK)</option>
+              <option value="normal" selected>Terbang Ceria (Standar)</option>
+              <option value="lively">Terbang Lincah (SD)</option>
+            </select>
+          </div>
+
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold text-slate-600 uppercase">Suara Anak-Anak</div>
+              <div class="text-xs text-slate-500">Voice over ceria Bahasa Indonesia</div>
+            </div>
+            <input id="set-voice-enabled" type="checkbox" checked class="w-6 h-6 accent-emerald-500 rounded cursor-pointer" />
+          </div>
+
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold text-slate-600 uppercase">Musik Latar Ceria</div>
+              <div class="text-xs text-slate-500">Melodi lembut anak-anak</div>
+            </div>
+            <input id="set-music-enabled" type="checkbox" checked class="w-6 h-6 accent-emerald-500 rounded cursor-pointer" />
+          </div>
+
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 sm:col-span-2 lg:col-span-2 flex flex-col justify-between">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <div>
+                <label for="set-camera-opacity" class="block text-xs font-bold text-slate-600 uppercase">Transparansi Kamera</label>
+                <div class="text-xs text-slate-500">Atur seberapa samar atau jelas tampilan webcam di belakang permainan</div>
+              </div>
+              <span id="set-camera-opacity-val" class="px-2.5 py-1 rounded-xl bg-sky-100 text-sky-900 font-extrabold text-xs whitespace-nowrap">8%</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="text-[11px] font-bold text-slate-400">Transparan</span>
+              <input id="set-camera-opacity" type="range" min="0" max="100" step="1" value="8" class="flex-1 h-2 bg-sky-200 rounded-lg appearance-none cursor-pointer accent-emerald-500" />
+              <span class="text-[11px] font-bold text-slate-500">Jelas</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-sky-50/70 p-4 rounded-2xl border-2 border-sky-200">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h4 class="font-bold text-sky-950 text-sm">Pilih Huruf Hijaiyah yang Dipelajari (Minimal 4 Huruf)</h4>
+              <p class="text-xs text-slate-600">Klik huruf untuk mengaktifkan atau menonaktifkan dari daftar soal</p>
+            </div>
+            <div class="flex gap-2">
+              <button id="btn-select-basic-letters" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-900 font-bold text-xs cursor-pointer">
+                Huruf Dasar (10)
+              </button>
+              <button id="btn-select-all-letters" type="button" class="px-3 py-1.5 rounded-xl bg-sky-200 hover:bg-sky-300 text-sky-950 font-bold text-xs cursor-pointer">
+                Pilih Semua (29)
+              </button>
+            </div>
+          </div>
+
+          <div id="teacher-letter-grid" dir="rtl" class="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2"></div>
+        </div>
+      </div>
+
+      <div id="tab-history-content" class="hidden p-5 overflow-y-auto flex-1">
+        <div class="flex items-center justify-between mb-3">
+          <h4 class="font-bold text-slate-800 text-sm">Catatan Skor & Perkembangan Siswa</h4>
+          <button id="btn-clear-history" type="button" class="px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-xs cursor-pointer">
+            🗑️ Hapus Riwayat
+          </button>
+        </div>
+        <div class="overflow-x-auto rounded-2xl border border-slate-200">
+          <table class="w-full text-left text-xs sm:text-sm">
+            <thead class="bg-sky-100 text-sky-950 font-bold">
+              <tr>
+                <th class="p-3">Nama Pemain</th>
+                <th class="p-3">Level</th>
+                <th class="p-3">Benar / Salah</th>
+                <th class="p-3">Skor</th>
+                <th class="p-3">Akurasi</th>
+                <th class="p-3">Waktu</th>
+              </tr>
+            </thead>
+            <tbody id="history-table-body" class="divide-y divide-slate-100 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-3">
+        <button id="btn-save-teacher" type="button" class="px-6 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm shadow-md border-b-4 border-emerald-700 btn-3d cursor-pointer">
+          💾 Simpan Pengaturan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. APPLICATION JAVASCRIPT ENGINE -->
+  <script>
+    (function () {
+      'use strict';
+
+      /**
+       * =======================================================================
+       * 1. COMPLETE 29 HIJAIYAH LETTERS DATASET
+       * =======================================================================
+       */
+      const HIJAIYAH_LETTERS = [
+        { id: 1,  char: 'ا', name: 'Alif',     speech: 'Alif',     basic: true,  similar: ['ل', 'ك', 'ط'] },
+        { id: 2,  char: 'ب', name: 'Ba',       speech: 'Ba',       basic: true,  similar: ['ت', 'ث', 'ن', 'ي'] },
+        { id: 3,  char: 'ت', name: 'Ta',       speech: 'Ta',       basic: true,  similar: ['ب', 'ث', 'ن', 'ي'] },
+        { id: 4,  char: 'ث', name: 'Tsa',      speech: 'Tsa',      basic: true,  similar: ['ب', 'ت', 'ش', 'ن'] },
+        { id: 5,  char: 'ج', name: 'Jim',      speech: 'Jim',      basic: true,  similar: ['ح', 'خ', 'ع'] },
+        { id: 6,  char: 'ح', name: 'Ha',       speech: 'Ha',       basic: true,  similar: ['ج', 'خ', 'ع'] },
+        { id: 7,  char: 'خ', name: 'Kho',      speech: 'Kho',      basic: true,  similar: ['ج', 'ح', 'غ'] },
+        { id: 8,  char: 'د', name: 'Dal',      speech: 'Dal',      basic: true,  similar: ['ذ', 'ر', 'ز', 'و'] },
+        { id: 9,  char: 'ذ', name: 'Dzal',     speech: 'Dzal',     basic: false, similar: ['د', 'ر', 'ز', 'ن'] },
+        { id: 10, char: 'ر', name: 'Ro',       speech: 'Ro',       basic: true,  similar: ['ز', 'د', 'ذ', 'و'] },
+        { id: 11, char: 'ز', name: 'Zay',      speech: 'Zai',      basic: false, similar: ['ر', 'د', 'ذ', 'ن'] },
+        { id: 12, char: 'س', name: 'Sin',      speech: 'Sin',      basic: true,  similar: ['ش', 'ص', 'ض'] },
+        { id: 13, char: 'ش', name: 'Syin',     speech: 'Syin',     basic: false, similar: ['س', 'ص', 'ض', 'ث'] },
+        { id: 14, char: 'ص', name: 'Shod',     speech: 'Shod',     basic: false, similar: ['ض', 'س', 'ش', 'ط'] },
+        { id: 15, char: 'ض', name: 'Dhod',     speech: 'Dhod',     basic: false, similar: ['ص', 'س', 'ش', 'ظ'] },
+        { id: 16, char: 'ط', name: 'Tho',      speech: 'Tho',      basic: false, similar: ['ظ', 'ص', 'ض', 'ا'] },
+        { id: 17, char: 'ظ', name: 'Zho',      speech: 'Zho',      basic: false, similar: ['ط', 'ص', 'ض', 'ذ'] },
+        { id: 18, char: 'ع', name: 'Ain',      speech: 'Ain',      basic: false, similar: ['غ', 'ج', 'ح', 'ء'] },
+        { id: 19, char: 'غ', name: 'Ghoin',    speech: 'Ghoin',    basic: false, similar: ['ع', 'خ', 'ف', 'ق'] },
+        { id: 20, char: 'ف', name: 'Fa',       speech: 'Fa',       basic: false, similar: ['ق', 'و', 'غ', 'ن'] },
+        { id: 21, char: 'ق', name: 'Qof',      speech: 'Qof',      basic: false, similar: ['ف', 'و', 'ن', 'ك'] },
+        { id: 22, char: 'ك', name: 'Kaf',      speech: 'Kaf',      basic: false, similar: ['ل', 'ا', 'ء'] },
+        { id: 23, char: 'ل', name: 'Lam',      speech: 'Lam',      basic: false, similar: ['ا', 'ك', 'ن'] },
+        { id: 24, char: 'م', name: 'Mim',      speech: 'Mim',      basic: false, similar: ['و', 'ف', 'ه'] },
+        { id: 25, char: 'ن', name: 'Nun',      speech: 'Nun',      basic: false, similar: ['ب', 'ت', 'ث', 'ق'] },
+        { id: 26, char: 'و', name: 'Wau',      speech: 'Wau',      basic: false, similar: ['ر', 'ز', 'ف', 'ق'] },
+        { id: 27, char: 'ه', name: 'Ha Besar', speech: 'Ha',       basic: false, similar: ['م', 'ة', 'و'] },
+        { id: 28, char: 'ء', name: 'Hamzah',   speech: 'Hamzah',   basic: false, similar: ['ع', 'ا', 'ك'] },
+        { id: 29, char: 'ي', name: 'Ya',       speech: 'Ya',       basic: false, similar: ['ب', 'ت', 'ث', 'ن'] }
+      ];
+
+      /**
+       * Harakat (diacritical marks) metadata, stems & Sukun/Tasydid syllables.
+       * Uses explicit Unicode codepoints so diacritics render cleanly across fonts.
+       */
+      const HARAKAT_META = {
+        fathah: {
+          mark: '\u064E',
+          soundKey: 'a',
+          label: 'Fathah (ـَ)',
+          speechSuffix: 'fathah',
+          badgeClass: 'bg-amber-100 text-amber-900 border-amber-300'
+        },
+        kasrah: {
+          mark: '\u0650',
+          soundKey: 'i',
+          label: 'Kasrah (ـِ)',
+          speechSuffix: 'kasrah',
+          badgeClass: 'bg-sky-100 text-sky-900 border-sky-300'
+        },
+        dhommah: {
+          mark: '\u064F',
+          soundKey: 'u',
+          label: 'Dhommah (ـُ)',
+          speechSuffix: 'dhommah',
+          badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-300'
+        },
+        fathatain: {
+          mark: '\u064B',
+          soundKey: 'an',
+          label: 'Fathatain (ـً)',
+          speechSuffix: 'fathatain',
+          badgeClass: 'bg-pink-100 text-pink-900 border-pink-300'
+        },
+        kasratain: {
+          mark: '\u064D',
+          soundKey: 'in',
+          label: 'Kasratain (ـٍ)',
+          speechSuffix: 'kasratain',
+          badgeClass: 'bg-rose-100 text-rose-900 border-rose-300'
+        },
+        dhommatain: {
+          mark: '\u064C',
+          soundKey: 'un',
+          label: 'Dhommatain (ـٌ)',
+          speechSuffix: 'dhommatain',
+          badgeClass: 'bg-purple-100 text-purple-900 border-purple-300'
+        },
+        sukun: {
+          mark: '\u0652',
+          label: 'Sukun (ـْ)',
+          speechSuffix: 'tanda sukun',
+          badgeClass: 'bg-teal-100 text-teal-900 border-teal-300'
+        },
+        tasydid: {
+          mark: '\u0651\u064E',
+          label: 'Tasydid (ـّ)',
+          speechSuffix: 'tanda tasydid',
+          badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300'
+        }
+      };
+
+      const HARAKAT_STEMS = {
+        1:  { arabic: '\u0623', a: 'A',   i: 'I',   u: 'U',   an: 'An',   in: 'In',   un: 'Un',   alifSpecial: true },
+        2:  { arabic: 'ب', a: 'Ba',  i: 'Bi',  u: 'Bu',  an: 'Ban',  in: 'Bin',  un: 'Bun' },
+        3:  { arabic: 'ت', a: 'Ta',  i: 'Ti',  u: 'Tu',  an: 'Tan',  in: 'Tin',  un: 'Tun' },
+        4:  { arabic: 'ث', a: 'Tsa', i: 'Tsi', u: 'Tsu', an: 'Tsan', in: 'Tsin', un: 'Tsun' },
+        5:  { arabic: 'ج', a: 'Ja',  i: 'Ji',  u: 'Ju',  an: 'Jan',  in: 'Jin',  un: 'Jun' },
+        6:  { arabic: 'ح', a: 'Ha',  i: 'Hi',  u: 'Hu',  an: 'Han',  in: 'Hin',  un: 'Hun' },
+        7:  { arabic: 'خ', a: 'Kho', i: 'Khi', u: 'Khu', an: 'Khon', in: 'Khin', un: 'Khun' },
+        8:  { arabic: 'د', a: 'Da',  i: 'Di',  u: 'Du',  an: 'Dan',  in: 'Din',  un: 'Dun' },
+        9:  { arabic: 'ذ', a: 'Dza', i: 'Dzi', u: 'Dzu', an: 'Dzan', in: 'Dzin', un: 'Dzun' },
+        10: { arabic: 'ر', a: 'Ro',  i: 'Ri',  u: 'Ru',  an: 'Ron',  in: 'Rin',  un: 'Run' },
+        11: { arabic: 'ز', a: 'Za',  i: 'Zi',  u: 'Zu',  an: 'Zan',  in: 'Zin',  un: 'Zun' },
+        12: { arabic: 'س', a: 'Sa',  i: 'Si',  u: 'Su',  an: 'San',  in: 'Sin',  un: 'Sun' },
+        13: { arabic: 'ش', a: 'Sya', i: 'Syi', u: 'Syu', an: 'Syan', in: 'Syin', un: 'Syun' },
+        14: { arabic: 'ص', a: 'Sho', i: 'Shi', u: 'Shu', an: 'Shon', in: 'Shin', un: 'Shun' },
+        15: { arabic: 'ض', a: 'Dho', i: 'Dhi', u: 'Dhu', an: 'Dhon', in: 'Dhin', un: 'Dhun' },
+        16: { arabic: 'ط', a: 'Tho', i: 'Thi', u: 'Thu', an: 'Thon', in: 'Thin', un: 'Thun' },
+        17: { arabic: 'ظ', a: 'Zho', i: 'Zhi', u: 'Zhu', an: 'Zhon', in: 'Zhin', un: 'Zhun' },
+        18: { arabic: 'ع', a: "'A",  i: "'I",  u: "'U",  an: "'An",  in: "'In",  un: "'Un" },
+        19: { arabic: 'غ', a: 'Gho', i: 'Ghi', u: 'Ghu', an: 'Ghon', in: 'Ghin', un: 'Ghun' },
+        20: { arabic: 'ف', a: 'Fa',  i: 'Fi',  u: 'Fu',  an: 'Fan',  in: 'Fin',  un: 'Fun' },
+        21: { arabic: 'ق', a: 'Qo',  i: 'Qi',  u: 'Qu',  an: 'Qon',  in: 'Qin',  un: 'Qun' },
+        22: { arabic: 'ك', a: 'Ka',  i: 'Ki',  u: 'Ku',  an: 'Kan',  in: 'Kin',  un: 'Kun' },
+        23: { arabic: 'ل', a: 'La',  i: 'Li',  u: 'Lu',  an: 'Lan',  in: 'Lin',  un: 'Lun' },
+        24: { arabic: 'م', a: 'Ma',  i: 'Mi',  u: 'Mu',  an: 'Man',  in: 'Min',  un: 'Mun' },
+        25: { arabic: 'ن', a: 'Na',  i: 'Ni',  u: 'Nu',  an: 'Nan',  in: 'Nin',  un: 'Nun' },
+        26: { arabic: 'و', a: 'Wa',  i: 'Wi',  u: 'Wu',  an: 'Wan',  in: 'Win',  un: 'Wun' },
+        27: { arabic: 'ه', a: 'Ha',  i: 'Hi',  u: 'Hu',  an: 'Han',  in: 'Hin',  un: 'Hun' },
+        28: { arabic: 'ء', a: 'A',   i: 'I',   u: 'U',   an: 'An',   in: 'In',   un: 'Un' },
+        29: { arabic: 'ي', a: 'Ya',  i: 'Yi',  u: 'Yu',  an: 'Yan',  in: 'Yin',  un: 'Yun' }
+      };
+
+      const HOMOPHONE_PAIR_IDS = { 1: 28, 28: 1, 6: 27, 27: 6 };
+      const SINGLE_HARAKAT_KEYS = ['fathah', 'kasrah', 'dhommah'];
+      const TANWIN_KEYS = ['fathatain', 'kasratain', 'dhommatain'];
+      const ALL_SINGLE_MARK_KEYS = [...SINGLE_HARAKAT_KEYS, ...TANWIN_KEYS];
+
+      const SUKUN_TASYDID_ITEMS = [
+        // Sukun syllables (mati)
+        { optionKey: 'sukun_ab', id: 2,  char: '\u0623\u064E\u0628\u0652', displayName: 'Ab',   harakat: 'sukun' },
+        { optionKey: 'sukun_at', id: 3,  char: '\u0623\u064E\u062A\u0652', displayName: 'At',   harakat: 'sukun' },
+        { optionKey: 'sukun_aj', id: 5,  char: '\u0623\u064E\u062C\u0652', displayName: 'Aj',   harakat: 'sukun' },
+        { optionKey: 'sukun_ad', id: 8,  char: '\u0623\u064E\u062F\u0652', displayName: 'Ad',   harakat: 'sukun' },
+        { optionKey: 'sukun_ar', id: 10, char: '\u0623\u064E\u0631\u0652', displayName: 'Ar',   harakat: 'sukun' },
+        { optionKey: 'sukun_as', id: 12, char: '\u0623\u064E\u0633\u0652', displayName: 'As',   harakat: 'sukun' },
+        { optionKey: 'sukun_al', id: 23, char: '\u0623\u064E\u0644\u0652', displayName: 'Al',   harakat: 'sukun' },
+        { optionKey: 'sukun_am', id: 24, char: '\u0623\u064E\u0645\u0652', displayName: 'Am',   harakat: 'sukun' },
+        { optionKey: 'sukun_an', id: 25, char: '\u0623\u064E\u0646\u0652', displayName: 'An',   harakat: 'sukun' },
+        { optionKey: 'sukun_ib', id: 2,  char: '\u0625\u0650\u0628\u0652', displayName: 'Ib',   harakat: 'sukun' },
+        { optionKey: 'sukun_in', id: 25, char: '\u0625\u0650\u0646\u0652', displayName: 'In',   harakat: 'sukun' },
+        { optionKey: 'sukun_ik', id: 22, char: '\u0625\u0650\u0643\u0652', displayName: 'Ik',   harakat: 'sukun' },
+        { optionKey: 'sukun_uf', id: 20, char: '\u0623\u064F\u0641\u0652', displayName: 'Uf',   harakat: 'sukun' },
+        { optionKey: 'sukun_um', id: 24, char: '\u0623\u064F\u0645\u0652', displayName: 'Um',   harakat: 'sukun' },
+        // Tasydid syllables (tekan/ganda)
+        { optionKey: 'tasydid_abba', id: 2,  char: '\u0623\u064E\u0628\u0651\u064E', displayName: 'Abba', harakat: 'tasydid' },
+        { optionKey: 'tasydid_atta', id: 3,  char: '\u0623\u064E\u062A\u0651\u064E', displayName: 'Atta', harakat: 'tasydid' },
+        { optionKey: 'tasydid_ajja', id: 5,  char: '\u0623\u064E\u062C\u0651\u064E', displayName: 'Ajja', harakat: 'tasydid' },
+        { optionKey: 'tasydid_adda', id: 8,  char: '\u0623\u064E\u062F\u0651\u064E', displayName: 'Adda', harakat: 'tasydid' },
+        { optionKey: 'tasydid_arro', id: 10, char: '\u0623\u064E\u0631\u0651\u064E', displayName: 'Arro', harakat: 'tasydid' },
+        { optionKey: 'tasydid_assa', id: 12, char: '\u0623\u064E\u0633\u0651\u064E', displayName: 'Assa', harakat: 'tasydid' },
+        { optionKey: 'tasydid_akka', id: 22, char: '\u0623\u064E\u0643\u0651\u064E', displayName: 'Akka', harakat: 'tasydid' },
+        { optionKey: 'tasydid_alla', id: 23, char: '\u0623\u064E\u0644\u0651\u064E', displayName: 'Alla', harakat: 'tasydid' },
+        { optionKey: 'tasydid_amma', id: 24, char: '\u0623\u064E\u0645\u0651\u064E', displayName: 'Amma', harakat: 'tasydid' },
+        { optionKey: 'tasydid_anna', id: 25, char: '\u0623\u064E\u0646\u0651\u064E', displayName: 'Anna', harakat: 'tasydid' },
+        { optionKey: 'tasydid_inna', id: 25, char: '\u0625\u0650\u0646\u0651\u064E', displayName: 'Inna', harakat: 'tasydid' },
+        { optionKey: 'tasydid_umma', id: 24, char: '\u0623\u064F\u0645\u0651\u064E', displayName: 'Umma', harakat: 'tasydid' }
+      ].map((item) => {
+        const meta = HARAKAT_META[item.harakat];
+        return {
+          ...item,
+          speechPhrase: `${item.displayName}, ${meta.speechSuffix}`,
+          harakatLabel: meta.label,
+          harakatBadgeClass: meta.badgeClass,
+          isSyllable: true
+        };
+      });
+
+      function buildPlainOption(letter) {
+        return {
+          optionKey: `${letter.id}_plain`,
+          id: letter.id,
+          char: letter.char,
+          displayName: letter.name,
+          speechPhrase: `Huruf ${letter.speech}`,
+          harakat: null,
+          harakatLabel: '',
+          harakatBadgeClass: '',
+          isSyllable: false
+        };
+      }
+
+      function buildHarakatOption(letter, harakatKey) {
+        const stem = HARAKAT_STEMS[letter.id];
+        const meta = HARAKAT_META[harakatKey];
+        let baseChar = stem.arabic;
+        if (stem.alifSpecial) {
+          // Kasrah & Kasratain place hamzah underneath alif (\u0625)
+          baseChar = harakatKey === 'kasrah' || harakatKey === 'kasratain' ? '\u0625' : '\u0623';
+        }
+        const displayName = stem[meta.soundKey];
+        const cleanSpeech = displayName.replace(/^'/, '');
+        return {
+          optionKey: `${letter.id}_${harakatKey}`,
+          id: letter.id,
+          char: baseChar + meta.mark,
+          displayName,
+          speechPhrase: `${cleanSpeech}, ${meta.speechSuffix}`,
+          harakat: harakatKey,
+          harakatLabel: meta.label,
+          harakatBadgeClass: meta.badgeClass,
+          isSyllable: false
+        };
+      }
+
+      /**
+       * =======================================================================
+       * 2. GLOBAL STATE & TEACHER SETTINGS
+       * =======================================================================
+       */
+      const gameConfig = {
+        level: 1,
+        questionCount: 10,
+        timeLimit: 0,
+        dwellDuration: 800,
+        flightSpeed: 'normal',
+        voiceEnabled: true,
+        musicEnabled: true,
+        cameraOpacity: 8,
+        selectedLetterIds: HIJAIYAH_LETTERS.map((l) => l.id)
+      };
+
+      const gameState = {
+        playerName: 'Sahabat Cilik',
+        isPlaying: false,
+        isTransitioning: false,
+        currentIndex: 0,
+        questions: [],
+        score: 0,
+        correctCount: 0,
+        wrongCount: 0,
+        timerRemaining: 0,
+        timerInterval: null,
+        lastWrongTime: 0
+      };
+
+      const handTrackingState = {
+        cameraActive: false,
+        fallbackMode: false,
+        handDetected: false,
+        cursorX: window.innerWidth / 2,
+        cursorY: window.innerHeight / 2,
+        smoothX: window.innerWidth / 2,
+        smoothY: window.innerHeight / 2,
+        hoveredCardEl: null,
+        mouseHoveredCardEl: null,
+        dwellStartTime: null,
+        trailPoints: []
+      };
+
+      let flyingCardsState = [];
+
+      /**
+       * =======================================================================
+       * 3. AUDIO & CONSISTENT CHILD VOICE-OVER ENGINE
+       * =======================================================================
+       */
+      let sfxSynth = null;
+      let bgMusicLoop = null;
+      let musicStarted = false;
+      let fallbackAudioCtx = null;
+
+      function playFallbackBeep(freq, duration, type) {
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          if (!fallbackAudioCtx) {
+            fallbackAudioCtx = new AudioCtx();
+          }
+          if (fallbackAudioCtx.state === 'suspended') {
+            fallbackAudioCtx.resume();
+          }
+          const osc = fallbackAudioCtx.createOscillator();
+          const gain = fallbackAudioCtx.createGain();
+          osc.type = type || 'sine';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0.08, fallbackAudioCtx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, fallbackAudioCtx.currentTime + duration);
+          osc.connect(gain);
+          gain.connect(fallbackAudioCtx.destination);
+          osc.start();
+          osc.stop(fallbackAudioCtx.currentTime + duration);
+        } catch (err) {
+          // Ignore audio context restriction
+        }
+      }
+
+      async function initAudioEngine() {
+        try {
+          if (typeof Tone === 'undefined') return;
+          if (Tone.context && Tone.context.state !== 'running') {
+            await Tone.start();
+          }
+          if (!sfxSynth) {
+            sfxSynth = new Tone.PolySynth(Tone.Synth, {
+              oscillator: { type: 'triangle' },
+              envelope: { attack: 0.02, decay: 0.15, sustain: 0.1, release: 0.4 }
+            }).toDestination();
+            sfxSynth.volume.value = -8;
+          }
+          if (!bgMusicLoop && gameConfig.musicEnabled) {
+            const musicSynth = new Tone.Synth({
+              oscillator: { type: 'sine' },
+              envelope: { attack: 0.05, decay: 0.2, sustain: 0.1, release: 0.6 }
+            }).toDestination();
+            musicSynth.volume.value = -20;
+
+            const melody = ['C5', 'E5', 'G5', 'E5', 'A4', 'C5', 'D5', 'G4'];
+            let step = 0;
+            bgMusicLoop = new Tone.Loop((time) => {
+              if (gameConfig.musicEnabled && gameState.isPlaying) {
+                musicSynth.triggerAttackRelease(melody[step % melody.length], '8n', time);
+                step++;
+              }
+            }, '4n');
+            Tone.Transport.bpm.value = 105;
+            Tone.Transport.start();
+            bgMusicLoop.start(0);
+            musicStarted = true;
+          }
+        } catch (err) {
+          // Safe fallback if Tone cannot initialize
+        }
+      }
+
+      function playSoundEffect(type) {
+        try {
+          if (typeof Tone !== 'undefined' && sfxSynth) {
+            const now = Tone.now();
+            if (type === 'click') {
+              sfxSynth.triggerAttackRelease('G5', '16n', now);
+              return;
+            } else if (type === 'correct') {
+              sfxSynth.triggerAttackRelease(['C5', 'E5', 'G5'], '8n', now);
+              sfxSynth.triggerAttackRelease(['C6'], '4n', now + 0.18);
+              return;
+            } else if (type === 'wrong') {
+              sfxSynth.triggerAttackRelease(['E4', 'C4'], '8n', now);
+              return;
+            } else if (type === 'victory') {
+              sfxSynth.triggerAttackRelease(['C5', 'E5', 'G5', 'C6'], '4n', now);
+              return;
+            }
+          }
+        } catch (err) {
+          // Use fallback beep below
+        }
+        if (type === 'click') playFallbackBeep(660, 0.08, 'sine');
+        else if (type === 'correct') playFallbackBeep(880, 0.25, 'triangle');
+        else if (type === 'wrong') playFallbackBeep(260, 0.22, 'sine');
+        else if (type === 'victory') playFallbackBeep(1046, 0.4, 'triangle');
+      }
+
+      const ttsAudioCache = new Map();
+      const ttsInFlightRequests = new Map();
+      const ttsAudioPlayer = document.getElementById('tts-audio-player');
+      let currentSpeechRequestId = 0;
+      let preferredIndonesianVoice = null;
+      let ttsConsecutiveFailures = 0;
+
+      function setSpeakerButtonAnimating(isSpeaking) {
+        const btn = document.getElementById('btn-repeat-audio');
+        if (!btn) return;
+        if (isSpeaking) {
+          btn.classList.add('ring-4', 'ring-yellow-300', 'scale-105');
+        } else {
+          btn.classList.remove('ring-4', 'ring-yellow-300', 'scale-105');
+        }
+      }
+
+      function unlockAudioAndSpeechOnGesture() {
+        try {
+          if (fallbackAudioCtx && fallbackAudioCtx.state === 'suspended') {
+            fallbackAudioCtx.resume();
+          }
+        } catch (err) {
+          // Ignore AudioContext unlock error
+        }
+
+        try {
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.resume();
+            const primer = new SpeechSynthesisUtterance(' ');
+            primer.volume = 0;
+            primer.rate = 2;
+            window.speechSynthesis.speak(primer);
+          }
+        } catch (err) {
+          // Ignore speechSynthesis primer restriction
+        }
+      }
+
+      function resolveChildFriendlyWebVoice() {
+        try {
+          if (!('speechSynthesis' in window)) return null;
+          const voices = window.speechSynthesis.getVoices();
+          if (!voices || voices.length === 0) return null;
+
+          const idVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('id'));
+          if (idVoices.length > 0) {
+            const youthfulMatch = idVoices.find((v) =>
+              /damayanti|gadis|female|perempuan|google/i.test(v.name)
+            );
+            preferredIndonesianVoice = youthfulMatch || idVoices[0];
+            return preferredIndonesianVoice;
+          }
+
+          const femaleFallback = voices.find((v) =>
+            /female|woman|girl|samantha|victoria|zira|google/i.test(v.name)
+          );
+          preferredIndonesianVoice = femaleFallback || voices[0];
+          return preferredIndonesianVoice;
+        } catch (err) {
+          // Ignore voice list restriction
+        }
+        return null;
+      }
+
+      if ('speechSynthesis' in window) {
+        resolveChildFriendlyWebVoice();
+        window.speechSynthesis.onvoiceschanged = resolveChildFriendlyWebVoice;
+      }
+
+      function speakWebSpeechChild(text) {
+        try {
+          if (!('speechSynthesis' in window)) {
+            playFallbackBeep(587.33, 0.18, 'triangle');
+            return;
+          }
+
+          window.speechSynthesis.resume();
+          if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+            window.speechSynthesis.cancel();
+          }
+
+          const utterance = new SpeechSynthesisUtterance(text);
+          // Retain reference globally so Chromium does not garbage-collect mid-speech
+          window.__activeHijaiyahUtterance = utterance;
+
+          const voice = preferredIndonesianVoice || resolveChildFriendlyWebVoice();
+          if (voice) {
+            utterance.voice = voice;
+            utterance.lang = voice.lang || 'id-ID';
+          } else {
+            utterance.lang = 'id-ID';
+          }
+
+          utterance.volume = 1.0;
+          utterance.rate = 1.08;
+          utterance.pitch = 1.38;
+
+          utterance.onstart = () => setSpeakerButtonAnimating(true);
+          utterance.onend = () => setSpeakerButtonAnimating(false);
+          utterance.onerror = () => {
+            setSpeakerButtonAnimating(false);
+            playFallbackBeep(659.25, 0.16, 'triangle');
+          };
+
+          window.speechSynthesis.speak(utterance);
+        } catch (err) {
+          setSpeakerButtonAnimating(false);
+          playFallbackBeep(587.33, 0.18, 'triangle');
+        }
+      }
+
+      function stopAllVoiceOver() {
+        currentSpeechRequestId++;
+        setSpeakerButtonAnimating(false);
+        if (ttsAudioPlayer) {
+          try {
+            ttsAudioPlayer.pause();
+            ttsAudioPlayer.currentTime = 0;
+          } catch (err) {
+            // Ignore pause error
+          }
+        }
+        try {
+          if ('speechSynthesis' in window && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+            window.speechSynthesis.cancel();
+          }
+        } catch (err) {
+          // Ignore speech synthesis cancel error
+        }
+      }
+
+      function base64ToArrayBuffer(base64) {
+        const binaryString = atob(base64);
+        const len = binaryString.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binaryString.charCodeAt(i);
+        }
+        return bytes.buffer;
+      }
+
+      function pcmToWav(pcm16Samples, sampleRate) {
+        const numChannels = 1;
+        const bitsPerSample = 16;
+        const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+        const blockAlign = (numChannels * bitsPerSample) / 8;
+        const dataSize = pcm16Samples.length * 2;
+        const buffer = new ArrayBuffer(44 + dataSize);
+        const view = new DataView(buffer);
+
+        const writeString = (offset, str) => {
+          for (let i = 0; i < str.length; i++) {
+            view.setUint8(offset + i, str.charCodeAt(i));
+          }
+        };
+
+        writeString(0, 'RIFF');
+        view.setUint32(4, 36 + dataSize, true);
+        writeString(8, 'WAVE');
+        writeString(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, numChannels, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, byteRate, true);
+        view.setUint16(32, blockAlign, true);
+        view.setUint16(34, bitsPerSample, true);
+        writeString(36, 'data');
+        view.setUint32(40, dataSize, true);
+
+        let offset = 44;
+        for (let i = 0; i < pcm16Samples.length; i++, offset += 2) {
+          view.setInt16(offset, pcm16Samples[i], true);
+        }
+
+        return new Blob([buffer], { type: 'audio/wav' });
+      }
+
+      async function fetchChildTtsAudioUrl(text) {
+        if (ttsAudioCache.has(text)) {
+          return ttsAudioCache.get(text);
+        }
+        if (ttsInFlightRequests.has(text)) {
+          return ttsInFlightRequests.get(text);
+        }
+
+        const task = (async () => {
+          const apiKey = '';
+          const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+          const payload = {
+            contents: [
+              {
+                parts: [
+                  {
+                    text: `Say cheerfully in a cute young Indonesian child voice: ${text}`
+                  }
+                ]
+              }
+            ],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Leda' }
+                }
+              }
+            },
+            model: 'gemini-2.5-flash-preview-tts'
+          };
+
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const timeoutId = controller ? setTimeout(() => controller.abort(), 8000) : null;
+
+          try {
+            const response = await fetch(apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              signal: controller ? controller.signal : undefined
+            });
+
+            if (!response.ok) {
+              ttsConsecutiveFailures++;
+              return null;
+            }
+
+            const result = await response.json();
+            const part = result?.candidates?.[0]?.content?.parts?.[0];
+            const audioData = part?.inlineData?.data;
+            const mimeType = part?.inlineData?.mimeType;
+
+            if (audioData && mimeType && mimeType.startsWith('audio/')) {
+              const rateMatch = mimeType.match(/rate=(\d+)/);
+              const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+              const pcmBuffer = base64ToArrayBuffer(audioData);
+              const pcm16 = new Int16Array(pcmBuffer);
+              const wavBlob = pcmToWav(pcm16, sampleRate);
+              const audioUrl = URL.createObjectURL(wavBlob);
+              ttsAudioCache.set(text, audioUrl);
+              ttsConsecutiveFailures = 0;
+              return audioUrl;
+            }
+            ttsConsecutiveFailures++;
+            return null;
+          } catch (err) {
+            ttsConsecutiveFailures++;
+            return null;
+          } finally {
+            if (timeoutId) clearTimeout(timeoutId);
+          }
+        })().finally(() => {
+          ttsInFlightRequests.delete(text);
+        });
+
+        ttsInFlightRequests.set(text, task);
+        return task;
+      }
+
+      function playCachedChildAudio(audioUrl, fallbackText, requestId) {
+        if (requestId !== currentSpeechRequestId) return;
+        try {
+          const player = ttsAudioPlayer || new Audio();
+          player.pause();
+          player.src = audioUrl;
+          player.volume = 1.0;
+          player.playbackRate = 1.05;
+          player.onplay = () => setSpeakerButtonAnimating(true);
+          player.onended = () => setSpeakerButtonAnimating(false);
+          player.onerror = () => {
+            setSpeakerButtonAnimating(false);
+            if (requestId === currentSpeechRequestId) {
+              speakWebSpeechChild(fallbackText);
+            }
+          };
+
+          const playPromise = player.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {
+              setSpeakerButtonAnimating(false);
+              if (requestId === currentSpeechRequestId) {
+                speakWebSpeechChild(fallbackText);
+              }
+            });
+          }
+        } catch (err) {
+          setSpeakerButtonAnimating(false);
+          speakWebSpeechChild(fallbackText);
+        }
+      }
+
+      function prewarmChildVoicePhrases(phrases) {
+        if (!gameConfig.voiceEnabled || ttsConsecutiveFailures >= 3) return Promise.resolve();
+        const uniquePhrases = [...new Set(phrases.filter(Boolean))];
+        const tasks = uniquePhrases.map((phrase) =>
+          ttsAudioCache.has(phrase)
+            ? Promise.resolve(ttsAudioCache.get(phrase))
+            : fetchChildTtsAudioUrl(phrase)
+        );
+        return Promise.allSettled(tasks);
+      }
+
+      async function speakIndonesian(text, forceRetryTts) {
+        if (!gameConfig.voiceEnabled) return;
+
+        if (forceRetryTts) {
+          ttsConsecutiveFailures = 0;
+        }
+
+        stopAllVoiceOver();
+        const requestId = currentSpeechRequestId;
+
+        if (ttsAudioCache.has(text)) {
+          playCachedChildAudio(ttsAudioCache.get(text), text, requestId);
+          return;
+        }
+
+        if (ttsConsecutiveFailures < 3) {
+          const audioUrl = await fetchChildTtsAudioUrl(text);
+          if (requestId !== currentSpeechRequestId) return;
+          if (audioUrl) {
+            playCachedChildAudio(audioUrl, text, requestId);
+            return;
+          }
+        }
+
+        speakWebSpeechChild(text);
+      }
+
+      /**
+       * =======================================================================
+       * 4. CONFETTI & HAND SKELETON OVERLAY CANVAS
+       * =======================================================================
+       */
+      const confettiCanvas = document.getElementById('confetti-canvas');
+      const confettiCtx = confettiCanvas ? confettiCanvas.getContext('2d') : null;
+      let confettiParticles = [];
+
+      function resizeCanvases() {
+        const handCanvas = document.getElementById('hand-canvas');
+        if (handCanvas) {
+          handCanvas.width = window.innerWidth;
+          handCanvas.height = window.innerHeight;
+        }
+        if (confettiCanvas) {
+          confettiCanvas.width = window.innerWidth;
+          confettiCanvas.height = window.innerHeight;
+        }
+        recomputeFlyingCardAnchors();
+      }
+      window.addEventListener('resize', resizeCanvases);
+      resizeCanvases();
+
+      function launchConfetti(amount) {
+        const count = amount || 55;
+        const colors = ['#FACC15', '#34D399', '#38BDF8', '#FB923C', '#F472B6', '#A78BFA'];
+        for (let i = 0; i < count; i++) {
+          confettiParticles.push({
+            x: window.innerWidth * (0.2 + Math.random() * 0.6),
+            y: window.innerHeight * 0.35,
+            vx: (Math.random() - 0.5) * 14,
+            vy: -Math.random() * 12 - 4,
+            size: Math.random() * 9 + 5,
+            color: colors[Math.floor(Math.random() * colors.length)],
+            rotation: Math.random() * 360,
+            rotSpeed: (Math.random() - 0.5) * 12,
+            life: 1.0
+          });
+        }
+      }
+
+      function updateAndDrawConfetti() {
+        if (!confettiCtx || !confettiCanvas) return;
+        confettiCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+        confettiParticles = confettiParticles.filter((p) => p.life > 0);
+        for (let i = 0; i < confettiParticles.length; i++) {
+          const p = confettiParticles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.38;
+          p.rotation += p.rotSpeed;
+          p.life -= 0.015;
+
+          confettiCtx.save();
+          confettiCtx.translate(p.x, p.y);
+          confettiCtx.rotate((p.rotation * Math.PI) / 180);
+          confettiCtx.globalAlpha = Math.max(0, p.life);
+          confettiCtx.fillStyle = p.color;
+          confettiCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
+          confettiCtx.restore();
+        }
+      }
+
+      /**
+       * =======================================================================
+       * 5. MEDIAPIPE HANDS & WEBCAM ENGINE (WITH SAFE TIMEOUT & FALLBACK)
+       * =======================================================================
+       */
+      let mpHands = null;
+      let isProcessingFrame = false;
+
+      function updateStatusIndicators() {
+        const dotCam = document.getElementById('dot-camera');
+        const textCam = document.getElementById('text-camera');
+        const statusCam = document.getElementById('status-camera');
+
+        const iconHand = document.getElementById('icon-hand');
+        const textHand = document.getElementById('text-hand');
+        const statusHand = document.getElementById('status-hand');
+
+        if (handTrackingState.cameraActive) {
+          dotCam.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping';
+          textCam.textContent = 'Kamera Aktif';
+          statusCam.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50/95 backdrop-blur-md border-2 border-emerald-300 shadow-sm text-xs sm:text-sm font-bold text-emerald-800';
+        } else if (handTrackingState.fallbackMode) {
+          dotCam.className = 'w-2.5 h-2.5 rounded-full bg-sky-500';
+          textCam.textContent = 'Mode Sentuh / Mouse';
+          statusCam.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-50/95 backdrop-blur-md border-2 border-sky-300 shadow-sm text-xs sm:text-sm font-bold text-sky-800';
+        } else {
+          dotCam.className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+          textCam.textContent = 'Kamera Siap';
+        }
+
+        if (handTrackingState.handDetected) {
+          iconHand.textContent = '✨';
+          textHand.textContent = 'Tangan Terdeteksi';
+          statusHand.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-100/95 backdrop-blur-md border-2 border-emerald-400 shadow-sm text-xs sm:text-sm font-bold text-emerald-900';
+        } else {
+          iconHand.textContent = '☝️';
+          textHand.textContent = 'Arahkan Jari';
+          statusHand.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-100/95 backdrop-blur-md border-2 border-amber-300 shadow-sm text-xs sm:text-sm font-semibold text-amber-800';
+        }
+      }
+
+      function applyCameraOpacity() {
+        const videoEl = document.getElementById('webcam-video');
+        const veilEl = document.getElementById('ar-backdrop-veil');
+        if (!videoEl || !veilEl) return;
+
+        videoEl.style.transition = 'opacity 150ms ease';
+        veilEl.style.transition = 'opacity 150ms ease';
+
+        if (handTrackingState.cameraActive) {
+          // Use direct opacity over the sky backdrop without double-layering a heavy milky veil
+          const clampedOpacity = Math.max(0, Math.min(100, Number(gameConfig.cameraOpacity)));
+          videoEl.classList.remove('opacity-0', 'opacity-40');
+          videoEl.style.opacity = String(clampedOpacity / 100);
+          veilEl.style.opacity = '0';
+        } else {
+          videoEl.style.opacity = '0';
+          veilEl.style.opacity = '1';
+        }
+      }
+
+      async function initCameraAndMediaPipe() {
+        const videoEl = document.getElementById('webcam-video');
+        const errorBox = document.getElementById('camera-error-box');
+        errorBox.classList.add('hidden');
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showCameraGuide(
+            'Browser Tidak Mendukung Akses Kamera',
+            'Browser atau jendela pratinjau ini membatasi akses webcam. Kamu tetap dapat memainkan game secara penuh menggunakan klik mouse atau sentuhan layar!'
+          );
+          return false;
+        }
+
+        try {
+          const cameraPromise = navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+            audio: false
+          });
+
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('CameraTimeout')), 6000)
+          );
+
+          const stream = await Promise.race([cameraPromise, timeoutPromise]);
+          videoEl.srcObject = stream;
+          await videoEl.play();
+
+          handTrackingState.cameraActive = true;
+          handTrackingState.fallbackMode = false;
+          applyCameraOpacity();
+          updateStatusIndicators();
+
+          if (typeof Hands !== 'undefined' && !mpHands) {
+            mpHands = new Hands({
+              locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+            mpHands.setOptions({
+              maxNumHands: 1,
+              modelComplexity: 1,
+              minDetectionConfidence: 0.6,
+              minTrackingConfidence: 0.6
+            });
+            mpHands.onResults(onHandResults);
+          }
+
+          return true;
+        } catch (err) {
+          showCameraGuide(
+            'Kamera Belum Aktif atau Izin Ditolak',
+            'Pastikan webcam terpasang dan izinkan akses kamera pada browser. Jika menggunakan pratinjau tanpa kamera, tekan tombol di bawah untuk bermain dengan mouse atau sentuhan!'
+          );
+          return false;
+        }
+      }
+
+      function showCameraGuide(title, description) {
+        const errorBox = document.getElementById('camera-error-box');
+        document.getElementById('camera-error-title').textContent = title;
+        document.getElementById('camera-error-desc').textContent = description;
+        errorBox.classList.remove('hidden');
+      }
+
+      function onHandResults(results) {
+        const handCanvas = document.getElementById('hand-canvas');
+        const ctx = handCanvas.getContext('2d');
+        ctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+
+        const virtualCursor = document.getElementById('virtual-cursor');
+
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+          const landmarks = results.multiHandLandmarks[0];
+          const indexTip = landmarks[8]; // Landmark #8: Index Fingertip
+
+          const screenX = (1 - indexTip.x) * window.innerWidth;
+          const screenY = indexTip.y * window.innerHeight;
+
+          handTrackingState.handDetected = true;
+          handTrackingState.cursorX = screenX;
+          handTrackingState.cursorY = screenY;
+
+          virtualCursor.classList.remove('hidden');
+
+          handTrackingState.trailPoints.push({ x: screenX, y: screenY, alpha: 1.0 });
+          if (handTrackingState.trailPoints.length > 14) {
+            handTrackingState.trailPoints.shift();
+          }
+
+          drawHandConnectionsAndTrail(ctx, landmarks);
+        } else {
+          handTrackingState.handDetected = false;
+          if (!handTrackingState.fallbackMode) {
+            virtualCursor.classList.add('hidden');
+          }
+          resetDwellState();
+        }
+
+        updateStatusIndicators();
+      }
+
+      function drawHandConnectionsAndTrail(ctx, landmarks) {
+        for (let i = 0; i < handTrackingState.trailPoints.length; i++) {
+          const pt = handTrackingState.trailPoints[i];
+          const ratio = (i + 1) / handTrackingState.trailPoints.length;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 10 * ratio, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(250, 204, 21, ${0.35 * ratio})`;
+          ctx.fill();
+        }
+
+        const fingerChain = [5, 6, 7, 8];
+        ctx.beginPath();
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+        fingerChain.forEach((idx, i) => {
+          const x = (1 - landmarks[idx].x) * window.innerWidth;
+          const y = landmarks[idx].y * window.innerHeight;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+
+      /**
+       * =======================================================================
+       * 6. FLYING CARDS & DWELL GESTURE EVALUATION
+       * =======================================================================
+       */
+      const progressRingEl = document.getElementById('cursor-progress-ring');
+      const virtualCursorEl = document.getElementById('virtual-cursor');
+      const RING_CIRCUMFERENCE = 201.06;
+
+      function resetDwellState() {
+        if (handTrackingState.hoveredCardEl) {
+          handTrackingState.hoveredCardEl.classList.remove('hovered');
+          handTrackingState.hoveredCardEl = null;
+        }
+        handTrackingState.dwellStartTime = null;
+        if (progressRingEl) {
+          progressRingEl.style.strokeDashoffset = String(RING_CIRCUMFERENCE);
+        }
+      }
+
+      function evaluateCardHoverAndDwell(timestamp) {
+        if (!gameState.isPlaying || gameState.isTransitioning) {
+          resetDwellState();
+          return;
+        }
+
+        const pointerActive = handTrackingState.handDetected || handTrackingState.fallbackMode;
+        if (!pointerActive) {
+          resetDwellState();
+          return;
+        }
+
+        const cx = handTrackingState.smoothX;
+        const cy = handTrackingState.smoothY;
+        const cards = document.querySelectorAll('.hijaiyah-card');
+        let matchedCard = null;
+
+        cards.forEach((card) => {
+          const rect = card.getBoundingClientRect();
+          const pad = 12;
+          if (
+            cx >= rect.left - pad &&
+            cx <= rect.right + pad &&
+            cy >= rect.top - pad &&
+            cy <= rect.bottom + pad
+          ) {
+            matchedCard = card;
+          }
+        });
+
+        if (matchedCard) {
+          if (handTrackingState.hoveredCardEl !== matchedCard) {
+            if (handTrackingState.hoveredCardEl) {
+              handTrackingState.hoveredCardEl.classList.remove('hovered');
+            }
+            handTrackingState.hoveredCardEl = matchedCard;
+            handTrackingState.dwellStartTime = timestamp;
+            matchedCard.classList.add('hovered');
+          } else if (handTrackingState.dwellStartTime !== null) {
+            const elapsed = timestamp - handTrackingState.dwellStartTime;
+            const progress = Math.min(1, elapsed / gameConfig.dwellDuration);
+            const offset = RING_CIRCUMFERENCE * (1 - progress);
+            progressRingEl.style.strokeDashoffset = String(offset);
+
+            if (progress >= 1) {
+              const selectedOptionKey = matchedCard.dataset.optionKey;
+              resetDwellState();
+              handleAnswerSelection(selectedOptionKey, matchedCard);
+            }
+          }
+        } else {
+          resetDwellState();
+        }
+      }
+
+      function recomputeFlyingCardAnchors() {
+        if (!flyingCardsState.length) return;
+        const arena = document.getElementById('choices-grid');
+        if (!arena) return;
+
+        const arenaW = arena.clientWidth || Math.min(window.innerWidth - 24, 960);
+        const arenaH = arena.clientHeight || 380;
+        const count = flyingCardsState.length;
+
+        const cols = count === 4 ? 2 : (arenaW < 640 ? 2 : 3);
+        const rows = Math.ceil(count / cols);
+
+        const cellW = arenaW / cols;
+        const cellH = arenaH / rows;
+
+        flyingCardsState.forEach((item, idx) => {
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          item.anchorX = cellW * (col + 0.5);
+          item.anchorY = cellH * (row + 0.5);
+          item.maxAmpX = Math.max(18, Math.min(52, cellW * 0.24));
+          item.maxAmpY = Math.max(14, Math.min(36, cellH * 0.22));
+        });
+      }
+
+      function updateFlyingCards(timestamp) {
+        if (!gameState.isPlaying || flyingCardsState.length === 0) return;
+
+        const speedMultiplier =
+          gameConfig.flightSpeed === 'gentle' ? 0.65 :
+          gameConfig.flightSpeed === 'lively' ? 1.45 : 1.0;
+
+        const t = timestamp * 0.001 * speedMultiplier;
+
+        flyingCardsState.forEach((item) => {
+          const isHovered =
+            handTrackingState.hoveredCardEl === item.el ||
+            handTrackingState.mouseHoveredCardEl === item.el;
+          const isCorrect = item.el.classList.contains('correct-card');
+
+          const targetDamp = isHovered || isCorrect || gameState.isTransitioning ? 0.0 : 1.0;
+          item.damping += (targetDamp - item.damping) * 0.16;
+
+          item.flightClock += 0.016 * speedMultiplier * item.damping;
+          const ft = item.flightClock;
+
+          const offsetX = Math.sin(ft * item.freqX + item.phaseX) * item.maxAmpX;
+          const offsetY =
+            Math.cos(ft * item.freqY + item.phaseY) * item.maxAmpY +
+            Math.sin(t * 2.2 + item.phaseY) * 6;
+
+          const rawTilt = Math.cos(ft * item.freqX + item.phaseX) * 6.5 * item.damping;
+          const targetScale = isCorrect ? 1.14 : isHovered ? 1.09 : 1.0;
+
+          item.currentScale += (targetScale - item.currentScale) * 0.16;
+          item.currentTilt += (rawTilt - item.currentTilt) * 0.12;
+
+          const posX = item.anchorX + offsetX;
+          const posY = item.anchorY + offsetY;
+
+          item.el.style.left = `${posX}px`;
+          item.el.style.top = `${posY}px`;
+          item.el.style.transform = `translate(-50%, -50%) rotate(${item.currentTilt.toFixed(2)}deg) scale(${item.currentScale.toFixed(3)})`;
+        });
+      }
+
+      async function mainLoop(timestamp) {
+        handTrackingState.smoothX += (handTrackingState.cursorX - handTrackingState.smoothX) * 0.35;
+        handTrackingState.smoothY += (handTrackingState.cursorY - handTrackingState.smoothY) * 0.35;
+
+        virtualCursorEl.style.left = `${handTrackingState.smoothX}px`;
+        virtualCursorEl.style.top = `${handTrackingState.smoothY}px`;
+
+        updateFlyingCards(timestamp);
+        evaluateCardHoverAndDwell(timestamp);
+        updateAndDrawConfetti();
+
+        const videoEl = document.getElementById('webcam-video');
+        if (
+          handTrackingState.cameraActive &&
+          mpHands &&
+          videoEl &&
+          videoEl.readyState >= 2 &&
+          !isProcessingFrame
+        ) {
+          isProcessingFrame = true;
+          try {
+            await mpHands.send({ image: videoEl });
+          } catch (err) {
+            // Skip frame if busy
+          } finally {
+            isProcessingFrame = false;
+          }
+        }
+
+        requestAnimationFrame(mainLoop);
+      }
+
+      // Mouse/touch pointer movement support in fallback mode
+      window.addEventListener('pointermove', (e) => {
+        if (handTrackingState.fallbackMode) {
+          handTrackingState.cursorX = e.clientX;
+          handTrackingState.cursorY = e.clientY;
+          virtualCursorEl.classList.remove('hidden');
+        }
+      });
+
+      /**
+       * =======================================================================
+       * 7. CORE GAMEPLAY LOGIC
+       * =======================================================================
+       */
+      function shuffleArray(arr) {
+        const copy = [...arr];
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [copy[i], copy[j]] = [copy[j], copy[i]];
+        }
+        return copy;
+      }
+
+      function generateQuestionsForSession() {
+        const lvl = Number(gameConfig.level);
+        let pool = HIJAIYAH_LETTERS.filter((l) => gameConfig.selectedLetterIds.includes(l.id));
+        if (pool.length < 4) {
+          pool = [...HIJAIYAH_LETTERS];
+        }
+
+        const questions = [];
+
+        // Levels 1–4: Plain Hijaiyah letters (existing behavior)
+        if (lvl <= 4) {
+          if (lvl === 1) {
+            const basicPool = pool.filter((l) => l.basic);
+            if (basicPool.length >= 4) pool = basicPool;
+          }
+
+          const choiceCount = lvl === 1 ? 4 : 6;
+
+          for (let i = 0; i < gameConfig.questionCount; i++) {
+            const targetLetter = pool[i % pool.length];
+            const target = buildPlainOption(targetLetter);
+            const distractors = [];
+
+            if (lvl >= 3 && targetLetter.similar && targetLetter.similar.length > 0) {
+              const simObjs = HIJAIYAH_LETTERS.filter(
+                (l) => targetLetter.similar.includes(l.char) && l.id !== targetLetter.id
+              );
+              shuffleArray(simObjs)
+                .slice(0, 2)
+                .forEach((s) => distractors.push(buildPlainOption(s)));
+            }
+
+            const remainingCandidates = shuffleArray(
+              HIJAIYAH_LETTERS.filter(
+                (l) =>
+                  l.id !== targetLetter.id &&
+                  !distractors.some((d) => d.id === l.id)
+              )
+            );
+
+            while (distractors.length < choiceCount - 1 && remainingCandidates.length > 0) {
+              distractors.push(buildPlainOption(remainingCandidates.pop()));
+            }
+
+            questions.push({ target, choices: shuffleArray([target, ...distractors]) });
+          }
+
+          return shuffleArray(questions);
+        }
+
+        // Helper to push unique distractors while avoiding duplicate sound pairs (ا/ء or ح/ه)
+        const pushUniqueOption = (list, opt, targetObj, avoidHomophone) => {
+          if (!opt || opt.optionKey === targetObj.optionKey) return false;
+          if (list.some((item) => item.optionKey === opt.optionKey)) return false;
+          if (
+            avoidHomophone &&
+            opt.id !== targetObj.id &&
+            HOMOPHONE_PAIR_IDS[targetObj.id] === opt.id &&
+            opt.harakat === targetObj.harakat
+          ) {
+            return false;
+          }
+          list.push(opt);
+          return true;
+        };
+
+        // Levels 5, 6, 7: Fathah, Kasrah, Dhommah (4 choices, includes 1 same-letter diff mark)
+        if (lvl === 5 || lvl === 6 || lvl === 7) {
+          const levelHarakat = lvl === 5 ? 'fathah' : lvl === 6 ? 'kasrah' : 'dhommah';
+          const otherMarks = SINGLE_HARAKAT_KEYS.filter((k) => k !== levelHarakat);
+          const choiceCount = 4;
+
+          for (let i = 0; i < gameConfig.questionCount; i++) {
+            const targetLetter = pool[i % pool.length];
+            const target = buildHarakatOption(targetLetter, levelHarakat);
+            const distractors = [];
+
+            // 1 same-letter distractor with a different vowel mark so kids read the diacritic
+            const altMark = otherMarks[Math.floor(Math.random() * otherMarks.length)];
+            pushUniqueOption(distractors, buildHarakatOption(targetLetter, altMark), target, true);
+
+            // Prefer visually similar letters sharing the same harakat
+            const simCandidates = shuffleArray(
+              HIJAIYAH_LETTERS.filter(
+                (l) =>
+                  l.id !== targetLetter.id &&
+                  targetLetter.similar &&
+                  targetLetter.similar.includes(l.char)
+              )
+            );
+            for (const simLetter of simCandidates) {
+              if (distractors.length >= choiceCount - 1) break;
+              pushUniqueOption(distractors, buildHarakatOption(simLetter, levelHarakat), target, true);
+            }
+
+            // Fill remainder with random letters sharing the same harakat
+            const otherLetters = shuffleArray(
+              HIJAIYAH_LETTERS.filter((l) => l.id !== targetLetter.id)
+            );
+            for (const cand of otherLetters) {
+              if (distractors.length >= choiceCount - 1) break;
+              pushUniqueOption(distractors, buildHarakatOption(cand, levelHarakat), target, true);
+            }
+
+            questions.push({ target, choices: shuffleArray([target, ...distractors]) });
+          }
+
+          return shuffleArray(questions);
+        }
+
+        // Level 8: Tanwin (Fathatain, Kasratain, Dhommatain — 6 choices)
+        if (lvl === 8) {
+          const choiceCount = 6;
+          const tanwinPool = shuffleArray(pool);
+
+          for (let i = 0; i < gameConfig.questionCount; i++) {
+            const targetLetter = tanwinPool[i % tanwinPool.length];
+            const targetMark = TANWIN_KEYS[i % TANWIN_KEYS.length];
+            const target = buildHarakatOption(targetLetter, targetMark);
+            const distractors = [];
+
+            // Include the other 2 tanwin forms of the exact same letter
+            TANWIN_KEYS.filter((k) => k !== targetMark).forEach((markKey) => {
+              pushUniqueOption(distractors, buildHarakatOption(targetLetter, markKey), target, true);
+            });
+
+            // Fill remainder with random letters wearing tanwin marks
+            const otherLetters = shuffleArray(
+              HIJAIYAH_LETTERS.filter((l) => l.id !== targetLetter.id)
+            );
+            for (const cand of otherLetters) {
+              if (distractors.length >= choiceCount - 1) break;
+              const randMark = TANWIN_KEYS[Math.floor(Math.random() * TANWIN_KEYS.length)];
+              pushUniqueOption(distractors, buildHarakatOption(cand, randMark), target, true);
+            }
+
+            questions.push({ target, choices: shuffleArray([target, ...distractors]) });
+          }
+
+          return shuffleArray(questions);
+        }
+
+        // Level 9: Sukun & Tasydid syllables (4 choices)
+        if (lvl === 9) {
+          let sylPool = SUKUN_TASYDID_ITEMS.filter((item) =>
+            gameConfig.selectedLetterIds.includes(item.id)
+          );
+          if (sylPool.length < 4) {
+            sylPool = [...SUKUN_TASYDID_ITEMS];
+          }
+          sylPool = shuffleArray(sylPool);
+          const choiceCount = 4;
+
+          for (let i = 0; i < gameConfig.questionCount; i++) {
+            const target = sylPool[i % sylPool.length];
+            const distractors = [];
+
+            // Prefer 1 distractor sharing the same consonant (e.g., أَبْ vs أَبَّ)
+            const sameConsonant = shuffleArray(
+              SUKUN_TASYDID_ITEMS.filter(
+                (it) => it.id === target.id && it.optionKey !== target.optionKey
+              )
+            );
+            if (sameConsonant.length > 0) {
+              pushUniqueOption(distractors, sameConsonant[0], target, false);
+            }
+
+            const others = shuffleArray(
+              SUKUN_TASYDID_ITEMS.filter((it) => it.optionKey !== target.optionKey)
+            );
+            for (const cand of others) {
+              if (distractors.length >= choiceCount - 1) break;
+              pushUniqueOption(distractors, cand, target, false);
+            }
+
+            questions.push({ target, choices: shuffleArray([target, ...distractors]) });
+          }
+
+          return shuffleArray(questions);
+        }
+
+        // Level 10: Master Harakat (mixes Fathah, Kasrah, Dhommah, Tanwin, Sukun & Tasydid — 6 choices)
+        const choiceCount = 6;
+        const shuffledLetters = shuffleArray(pool);
+        const filteredSyllables = SUKUN_TASYDID_ITEMS.filter((it) =>
+          gameConfig.selectedLetterIds.includes(it.id)
+        );
+        const sylSource = filteredSyllables.length >= 4 ? filteredSyllables : SUKUN_TASYDID_ITEMS;
+
+        for (let i = 0; i < gameConfig.questionCount; i++) {
+          const useSyllable = i % 4 === 3;
+          let target;
+          const distractors = [];
+
+          if (useSyllable) {
+            target = sylSource[Math.floor(i / 4) % sylSource.length];
+
+            // Include contrasting Sukun/Tasydid pairs for the same consonant if available
+            const sameConsonant = shuffleArray(
+              SUKUN_TASYDID_ITEMS.filter(
+                (it) => it.id === target.id && it.optionKey !== target.optionKey
+              )
+            );
+            sameConsonant.slice(0, 2).forEach((it) => pushUniqueOption(distractors, it, target, false));
+
+            const otherSyls = shuffleArray(SUKUN_TASYDID_ITEMS);
+            for (const cand of otherSyls) {
+              if (distractors.length >= choiceCount - 1) break;
+              pushUniqueOption(distractors, cand, target, false);
+            }
+          } else {
+            const targetLetter = shuffledLetters[i % shuffledLetters.length];
+            const targetMark = ALL_SINGLE_MARK_KEYS[i % ALL_SINGLE_MARK_KEYS.length];
+            target = buildHarakatOption(targetLetter, targetMark);
+
+            // Include 2 different harakat forms of the SAME letter to test reading precision
+            const altMarks = shuffleArray(ALL_SINGLE_MARK_KEYS.filter((k) => k !== targetMark));
+            altMarks.slice(0, 2).forEach((markKey) => {
+              pushUniqueOption(distractors, buildHarakatOption(targetLetter, markKey), target, true);
+            });
+
+            // Fill remainder with mixed letters & marks
+            const otherLetters = shuffleArray(
+              HIJAIYAH_LETTERS.filter((l) => l.id !== targetLetter.id)
+            );
+            for (const cand of otherLetters) {
+              if (distractors.length >= choiceCount - 1) break;
+              const randMark = ALL_SINGLE_MARK_KEYS[Math.floor(Math.random() * ALL_SINGLE_MARK_KEYS.length)];
+              pushUniqueOption(distractors, buildHarakatOption(cand, randMark), target, true);
+            }
+          }
+
+          questions.push({ target, choices: shuffleArray([target, ...distractors]) });
+        }
+
+        return shuffleArray(questions);
+      }
+
+      function switchScreen(screenId) {
+        ['screen-home', 'screen-game', 'screen-results'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.classList.add('hidden');
+        });
+        const activeEl = document.getElementById(screenId);
+        if (activeEl) activeEl.classList.remove('hidden');
+      }
+
+      function getLevelDescription(lvl) {
+        switch (Number(lvl)) {
+          case 1:
+            return 'Level 1 • Mengenal Huruf Dasar (4 Pilihan)';
+          case 2:
+            return 'Level 2 • Mengenal Huruf Hijaiyah (6 Pilihan)';
+          case 3:
+            return 'Level 3 • Tantangan Acak 29 Huruf';
+          case 4:
+            return 'Level 4 • Tantangan Cepat Berwaktu';
+          case 5:
+            return 'Level 5 • Harakat Fathah (ـَ)';
+          case 6:
+            return 'Level 6 • Harakat Kasrah (ـِ)';
+          case 7:
+            return 'Level 7 • Harakat Dhommah (ـُ)';
+          case 8:
+            return 'Level 8 • Tanwin (ـً ـٍ ـٌ)';
+          case 9:
+            return 'Level 9 • Sukun & Tasydid (ـْ ـّ)';
+          case 10:
+            return 'Level 10 • Master Harakat (Campuran)';
+          default:
+            return 'Level 1 • Mengenal Huruf Dasar';
+        }
+      }
+
+      async function startGameSession(useFallback) {
+        const startBtn = document.getElementById('btn-start-game');
+        const startBtnText = document.getElementById('start-btn-text');
+        const startBtnIcon = document.getElementById('start-btn-icon');
+
+        if (startBtn) startBtn.disabled = true;
+        if (startBtnIcon) startBtnIcon.textContent = '⏳';
+        if (startBtnText) startBtnText.textContent = 'MENYIAPKAN PERMAINAN...';
+
+        try {
+          playSoundEffect('click');
+          await initAudioEngine();
+
+          const nameInput = document.getElementById('input-player-name').value.trim();
+          gameState.playerName = nameInput || 'Sahabat Cilik';
+
+          // Prepare questions first so initial child voices can load in parallel with camera
+          const preparedQuestions = generateQuestionsForSession();
+          const priorityPhrases = [
+            'Masya Allah, hebat!',
+            'Yuk, coba lagi!',
+            'Waktu habis, lanjut yuk!',
+            ...preparedQuestions.slice(0, 4).map((q) => q.target.speechPhrase)
+          ];
+          const remainingPhrases = preparedQuestions
+            .slice(4)
+            .map((q) => q.target.speechPhrase);
+
+          const voiceWarmupPromise = Promise.race([
+            prewarmChildVoicePhrases(priorityPhrases),
+            new Promise((resolve) => setTimeout(resolve, 1400))
+          ]);
+
+          if (useFallback) {
+            handTrackingState.fallbackMode = true;
+            handTrackingState.cameraActive = false;
+            updateStatusIndicators();
+            await voiceWarmupPromise;
+          } else if (!handTrackingState.cameraActive) {
+            const [camOk] = await Promise.all([initCameraAndMediaPipe(), voiceWarmupPromise]);
+            if (!camOk) {
+              return;
+            }
+          } else {
+            await voiceWarmupPromise;
+          }
+
+          gameState.questions = preparedQuestions;
+          gameState.currentIndex = 0;
+          gameState.score = 0;
+          gameState.correctCount = 0;
+          gameState.wrongCount = 0;
+          gameState.isPlaying = true;
+          gameState.isTransitioning = false;
+
+          document.getElementById('hud-player-name').textContent = gameState.playerName;
+          document.getElementById('hud-level-label').textContent = getLevelDescription(gameConfig.level);
+
+          // Continue caching remaining questions silently in the background
+          prewarmChildVoicePhrases(remainingPhrases);
+
+          // Reset gameplay HUD counters before displaying the first question
+          document.getElementById('hud-correct').textContent = '0';
+          document.getElementById('hud-wrong').textContent = '0';
+          document.getElementById('hud-score').textContent = '0';
+
+          switchScreen('screen-game');
+          renderCurrentQuestion();
+        } catch (err) {
+          console.error('Gagal memulai permainan:', err);
+          gameState.isPlaying = false;
+          switchScreen('screen-home');
+          showCameraGuide(
+            'Terjadi Kendala Saat Memulai',
+            'Silakan tekan tombol di bawah untuk melanjutkan dalam mode sentuh atau mouse.'
+          );
+        } finally {
+          if (startBtn) startBtn.disabled = false;
+          if (startBtnIcon) startBtnIcon.textContent = '📷';
+          if (startBtnText) startBtnText.textContent = 'MULAI BERMAIN';
+        }
+      }
+
+      function renderCurrentQuestion() {
+        if (gameState.currentIndex >= gameState.questions.length) {
+          finishGameSession();
+          return;
+        }
+
+        gameState.isTransitioning = false;
+        resetDwellState();
+
+        const q = gameState.questions[gameState.currentIndex];
+        const total = gameState.questions.length;
+        const currentNum = gameState.currentIndex + 1;
+        const pct = Math.round((currentNum / total) * 100);
+
+        document.getElementById('hud-question-counter').textContent = `Soal ${currentNum} / ${total}`;
+        document.getElementById('hud-progress-percent').textContent = `${pct}%`;
+        document.getElementById('hud-progress-bar').style.width = `${pct}%`;
+
+        const qArabicEl = document.getElementById('question-arabic');
+        qArabicEl.textContent = q.target.char;
+        if (q.target.harakat) {
+          qArabicEl.classList.add('arabic-harakat');
+        } else {
+          qArabicEl.classList.remove('arabic-harakat');
+        }
+        document.getElementById('question-latin').textContent = q.target.displayName;
+
+        const harakatBadgeEl = document.getElementById('question-harakat-badge');
+        if (harakatBadgeEl) {
+          if (q.target.harakatLabel) {
+            harakatBadgeEl.textContent = q.target.harakatLabel;
+            harakatBadgeEl.className = `px-3 py-0.5 rounded-full text-xs font-extrabold border shadow-sm ${q.target.harakatBadgeClass}`;
+          } else {
+            harakatBadgeEl.className = 'hidden px-3 py-0.5 rounded-full text-xs font-extrabold border shadow-sm';
+          }
+        }
+
+        setFeedbackBanner(
+          '🌟',
+          q.target.harakat ? 'Perhatikan tanda bacanya, lalu pilih!' : 'Tahan jari atau klik pada huruf terbang!',
+          'emerald'
+        );
+        speakIndonesian(q.target.speechPhrase);
+
+        const grid = document.getElementById('choices-grid');
+        grid.innerHTML = '';
+        flyingCardsState = [];
+        handTrackingState.hoveredCardEl = null;
+        handTrackingState.mouseHoveredCardEl = null;
+
+        const cardAccents = [
+          'border-sky-300 text-sky-950',
+          'border-emerald-300 text-emerald-950',
+          'border-amber-300 text-amber-950',
+          'border-orange-300 text-orange-950',
+          'border-teal-300 text-teal-950',
+          'border-indigo-300 text-indigo-950'
+        ];
+
+        q.choices.forEach((optionObj, idx) => {
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.dataset.letterId = String(optionObj.id);
+          card.dataset.optionKey = optionObj.optionKey;
+          const accent = cardAccents[idx % cardAccents.length];
+
+          const glyphSizeClass = optionObj.isSyllable
+            ? 'arabic-letter arabic-harakat text-4xl sm:text-5xl md:text-6xl'
+            : optionObj.harakat
+              ? 'arabic-letter arabic-harakat text-[3.4rem] sm:text-6xl md:text-7xl'
+              : 'arabic-letter text-6xl sm:text-7xl md:text-8xl';
+
+          card.className = `hijaiyah-card bg-white/95 backdrop-blur-md rounded-[2rem] border-4 ${accent} w-32 h-32 sm:w-40 sm:h-40 md:w-44 md:h-44 flex flex-col items-center justify-center cursor-pointer focus:outline-none select-none`;
+
+          card.innerHTML = `
+            <svg class="wing-left absolute -left-6 sm:-left-7 top-1/2 -translate-y-1/2 w-7 h-10 sm:w-8 sm:h-12 text-white drop-shadow pointer-events-none" viewBox="0 0 36 48" fill="currentColor">
+              <path d="M34,24 C22,6 4,8 2,18 C10,20 14,23 6,28 C14,31 18,33 12,38 C22,39 30,33 34,24 Z" stroke="#BAE6FD" stroke-width="2" />
+            </svg>
+            <svg class="wing-right absolute -right-6 sm:-right-7 top-1/2 -translate-y-1/2 w-7 h-10 sm:w-8 sm:h-12 text-white drop-shadow pointer-events-none" viewBox="0 0 36 48" fill="currentColor">
+              <path d="M2,24 C14,6 32,8 34,18 C26,20 22,23 30,28 C22,31 18,33 24,38 C14,39 6,33 2,24 Z" stroke="#BAE6FD" stroke-width="2" />
+            </svg>
+
+            <span class="${glyphSizeClass} font-bold select-none pointer-events-none">${optionObj.char}</span>
+          `;
+
+          card.addEventListener('pointerenter', () => {
+            handTrackingState.mouseHoveredCardEl = card;
+          });
+          card.addEventListener('pointerleave', () => {
+            if (handTrackingState.mouseHoveredCardEl === card) {
+              handTrackingState.mouseHoveredCardEl = null;
+            }
+          });
+
+          let lastTriggeredAt = 0;
+          const triggerSelect = (e) => {
+            e.stopPropagation();
+            const now = performance.now();
+            if (now - lastTriggeredAt < 350) return;
+            lastTriggeredAt = now;
+            if (!gameState.isTransitioning) {
+              handleAnswerSelection(optionObj.optionKey, card);
+            }
+          };
+
+          card.addEventListener('pointerdown', triggerSelect);
+          card.addEventListener('click', triggerSelect);
+
+          grid.appendChild(card);
+
+          flyingCardsState.push({
+            el: card,
+            anchorX: 0,
+            anchorY: 0,
+            maxAmpX: 36,
+            maxAmpY: 24,
+            freqX: 1.15 + Math.random() * 0.55,
+            freqY: 1.35 + Math.random() * 0.65,
+            phaseX: idx * Math.PI * 0.65 + Math.random() * 0.5,
+            phaseY: idx * Math.PI * 0.45 + Math.random() * 0.5,
+            flightClock: Math.random() * 10,
+            damping: 1.0,
+            currentScale: 1.0,
+            currentTilt: 0
+          });
+        });
+
+        recomputeFlyingCardAnchors();
+        updateFlyingCards(performance.now());
+        startQuestionTimer();
+      }
+
+      function startQuestionTimer() {
+        clearInterval(gameState.timerInterval);
+        const timerBox = document.getElementById('hud-timer-box');
+        const timerVal = document.getElementById('hud-timer-value');
+
+        const effectiveLimit =
+          gameConfig.timeLimit > 0 ? gameConfig.timeLimit : gameConfig.level === 4 ? 15 : 0;
+
+        if (effectiveLimit <= 0) {
+          timerBox.classList.add('hidden');
+          return;
+        }
+
+        timerBox.classList.remove('hidden');
+        gameState.timerRemaining = effectiveLimit;
+        timerVal.textContent = `${gameState.timerRemaining}d`;
+
+        gameState.timerInterval = setInterval(() => {
+          if (!gameState.isPlaying || gameState.isTransitioning) return;
+          gameState.timerRemaining--;
+          timerVal.textContent = `${gameState.timerRemaining}d`;
+
+          if (gameState.timerRemaining <= 0) {
+            clearInterval(gameState.timerInterval);
+            gameState.wrongCount++;
+            document.getElementById('hud-wrong').textContent = String(gameState.wrongCount);
+            playSoundEffect('wrong');
+            setFeedbackBanner('⏰', 'Waktu habis! Lanjut ke soal berikutnya ya!', 'orange');
+            speakIndonesian('Waktu habis, yuk lanjut ke soal berikutnya!');
+            gameState.isTransitioning = true;
+            setTimeout(() => {
+              gameState.currentIndex++;
+              renderCurrentQuestion();
+            }, 1300);
+          }
+        }, 1000);
+      }
+
+      function setFeedbackBanner(emoji, message, tone) {
+        const banner = document.getElementById('feedback-banner');
+        const emojiEl = document.getElementById('feedback-emoji');
+        const textEl = document.getElementById('feedback-text');
+
+        emojiEl.textContent = emoji;
+        textEl.textContent = message;
+
+        if (tone === 'orange') {
+          banner.className =
+            'flex items-center gap-2 px-4 py-2 rounded-2xl bg-orange-100 border-2 border-orange-300 text-orange-900 font-bold text-sm';
+        } else {
+          banner.className =
+            'flex items-center gap-2 px-4 py-2 rounded-2xl bg-emerald-100 border-2 border-emerald-300 text-emerald-900 font-bold text-sm';
+        }
+      }
+
+      function handleAnswerSelection(selectedKey, cardEl) {
+        if (gameState.isTransitioning || !gameState.isPlaying) return;
+
+        const currentQ = gameState.questions[gameState.currentIndex];
+        const isCorrect = String(selectedKey) === String(currentQ.target.optionKey);
+
+        if (isCorrect) {
+          gameState.isTransitioning = true;
+          clearInterval(gameState.timerInterval);
+
+          gameState.correctCount++;
+          gameState.score += 10;
+
+          document.getElementById('hud-correct').textContent = String(gameState.correctCount);
+          document.getElementById('hud-score').textContent = String(gameState.score);
+
+          if (cardEl) cardEl.classList.add('correct-card');
+          setFeedbackBanner('🎉', 'Masya Allah, hebat! Jawaban benar!', 'emerald');
+
+          playSoundEffect('correct');
+          launchConfetti(60);
+          speakIndonesian('Masya Allah, hebat!');
+
+          setTimeout(() => {
+            stopAllVoiceOver();
+            gameState.currentIndex++;
+            renderCurrentQuestion();
+          }, 1350);
+        } else {
+          const now = Date.now();
+          if (now - gameState.lastWrongTime < 1200) return;
+          gameState.lastWrongTime = now;
+
+          gameState.wrongCount++;
+          document.getElementById('hud-wrong').textContent = String(gameState.wrongCount);
+
+          if (cardEl) {
+            cardEl.classList.remove('wrong-card');
+            void cardEl.offsetWidth;
+            cardEl.classList.add('wrong-card');
+          }
+
+          const hintLabel = currentQ.target.harakat
+            ? `${currentQ.target.displayName} (${currentQ.target.harakatLabel})`
+            : `huruf ${currentQ.target.displayName}`;
+          setFeedbackBanner('💛', `Yuk, coba lagi! Cari ${hintLabel}`, 'orange');
+          playSoundEffect('wrong');
+          speakIndonesian('Yuk, coba lagi!');
+        }
+      }
+
+      function finishGameSession() {
+        gameState.isPlaying = false;
+        clearInterval(gameState.timerInterval);
+        resetDwellState();
+
+        const totalQuestions = gameState.questions.length;
+        const accuracy =
+          totalQuestions > 0
+            ? Math.min(100, Math.round((gameState.correctCount / totalQuestions) * 100))
+            : 0;
+
+        let starsHtml = '<span>⭐</span>';
+        if (accuracy >= 80) starsHtml = '<span>⭐</span><span>⭐</span><span>⭐</span>';
+        else if (accuracy >= 50) starsHtml = '<span>⭐</span><span>⭐</span><span class="opacity-30">⭐</span>';
+        else starsHtml = '<span>⭐</span><span class="opacity-30">⭐</span><span class="opacity-30">⭐</span>';
+
+        document.getElementById('result-stars').innerHTML = starsHtml;
+        document.getElementById('result-player-name').textContent = gameState.playerName;
+        document.getElementById('result-score').textContent = String(gameState.score);
+        document.getElementById('result-correct').textContent = String(gameState.correctCount);
+        document.getElementById('result-wrong').textContent = String(gameState.wrongCount);
+        document.getElementById('result-accuracy').textContent = `${accuracy}%`;
+
+        saveResultToHistory({
+          playerName: gameState.playerName,
+          level: gameConfig.level,
+          correct: gameState.correctCount,
+          wrong: gameState.wrongCount,
+          score: gameState.score,
+          accuracy,
+          timestamp: new Date().toLocaleString('id-ID', {
+            hour: '2-digit',
+            minute: '2-digit',
+            day: '2-digit',
+            month: 'short'
+          })
+        });
+
+        switchScreen('screen-results');
+        playSoundEffect('victory');
+        launchConfetti(100);
+        speakIndonesian(
+          `Alhamdulillah, permainan selesai! Skor kamu ${gameState.score}. Masya Allah, hebat!`
+        );
+      }
+
+      /**
+       * =======================================================================
+       * 8. TEACHER SETTINGS & HISTORY PERSISTENCE
+       * =======================================================================
+       */
+      const HISTORY_STORAGE_KEY = 'hijaiyah_gesture_history_v1';
+
+      function getHistoryRecords() {
+        try {
+          return JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || '[]');
+        } catch (err) {
+          return [];
+        }
+      }
+
+      function saveResultToHistory(record) {
+        try {
+          const list = getHistoryRecords();
+          list.unshift(record);
+          localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(list.slice(0, 30)));
+        } catch (err) {
+          // Ignore storage quota restriction
+        }
+      }
+
+      function renderTeacherLetterGrid() {
+        const grid = document.getElementById('teacher-letter-grid');
+        grid.innerHTML = '';
+
+        HIJAIYAH_LETTERS.forEach((letter) => {
+          const isSelected = gameConfig.selectedLetterIds.includes(letter.id);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = isSelected
+            ? 'p-2 rounded-xl border-2 border-emerald-500 bg-emerald-100 text-emerald-950 flex flex-col items-center justify-center shadow-sm transition cursor-pointer'
+            : 'p-2 rounded-xl border-2 border-slate-200 bg-white text-slate-400 flex flex-col items-center justify-center opacity-70 hover:opacity-100 transition cursor-pointer';
+
+          btn.innerHTML = `
+            <span class="arabic-letter text-2xl font-bold leading-none pointer-events-none">${letter.char}</span>
+            <span class="text-[10px] font-bold mt-1 pointer-events-none">${letter.name}</span>
+          `;
+
+          btn.addEventListener('click', () => {
+            if (gameConfig.selectedLetterIds.includes(letter.id)) {
+              if (gameConfig.selectedLetterIds.length > 4) {
+                gameConfig.selectedLetterIds = gameConfig.selectedLetterIds.filter(
+                  (id) => id !== letter.id
+                );
+              }
+            } else {
+              gameConfig.selectedLetterIds.push(letter.id);
+            }
+            renderTeacherLetterGrid();
+          });
+
+          grid.appendChild(btn);
+        });
+      }
+
+      function renderHistoryTable() {
+        const tbody = document.getElementById('history-table-body');
+        const records = getHistoryRecords();
+
+        if (records.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="6" class="p-6 text-center text-slate-400 font-semibold">
+                Belum ada riwayat permainan. Ajak anak bermain terlebih dahulu!
+              </td>
+            </tr>
+          `;
+          return;
+        }
+
+        tbody.innerHTML = records
+          .map(
+            (r) => `
+          <tr class="hover:bg-sky-50/60">
+            <td class="p-3 font-bold text-slate-800">${r.playerName}</td>
+            <td class="p-3 font-semibold text-sky-700">Level ${r.level}</td>
+            <td class="p-3 font-semibold">
+              <span class="text-emerald-600">${r.correct} Benar</span> /
+              <span class="text-rose-500">${r.wrong} Salah</span>
+            </td>
+            <td class="p-3 font-extrabold text-orange-500">${r.score}</td>
+            <td class="p-3 font-bold text-slate-700">${r.accuracy}%</td>
+            <td class="p-3 text-slate-500 text-xs">${r.timestamp}</td>
+          </tr>
+        `
+          )
+          .join('');
+      }
+
+      function syncLevelPillsUI() {
+        document.querySelectorAll('.level-pill').forEach((pill) => {
+          const lvl = parseInt(pill.dataset.level, 10);
+          const isHarakat = lvl >= 5;
+          const layoutClass = isHarakat
+            ? 'p-2 rounded-2xl border-2 text-xs text-center transition cursor-pointer flex items-center justify-center gap-2'
+            : 'p-2.5 rounded-2xl border-2 text-xs text-center transition cursor-pointer';
+
+          if (lvl === Number(gameConfig.level)) {
+            pill.className = isHarakat
+              ? `level-pill ${layoutClass} border-orange-500 bg-orange-50 text-orange-950 font-bold shadow-sm`
+              : `level-pill ${layoutClass} border-emerald-500 bg-emerald-50 text-emerald-900 font-bold shadow-sm`;
+          } else {
+            pill.className = isHarakat
+              ? `level-pill ${layoutClass} border-slate-200 bg-white text-slate-700 font-bold hover:border-orange-300`
+              : `level-pill ${layoutClass} border-slate-200 bg-white text-slate-700 font-bold hover:border-sky-300`;
+          }
+        });
+      }
+
+      /**
+       * =======================================================================
+       * 9. UI EVENT LISTENERS WIRING
+       * =======================================================================
+       */
+      function bindUIEvents() {
+        // Level Selection on Home Screen (Delegated + Direct)
+        const levelSelector = document.getElementById('home-level-selector');
+        if (levelSelector) {
+          levelSelector.addEventListener('click', (e) => {
+            const pill = e.target.closest('.level-pill');
+            if (!pill) return;
+            gameConfig.level = parseInt(pill.dataset.level, 10);
+            syncLevelPillsUI();
+            playSoundEffect('click');
+          });
+        }
+
+        // Start Game Button
+        document.getElementById('btn-start-game').addEventListener('click', () => {
+          unlockAudioAndSpeechOnGesture();
+          startGameSession(false);
+        });
+
+        // Fallback Mouse/Touch Start Button
+        document.getElementById('btn-play-fallback').addEventListener('click', () => {
+          unlockAudioAndSpeechOnGesture();
+          startGameSession(true);
+        });
+
+        // Repeat Audio Prompt
+        document.getElementById('btn-repeat-audio').addEventListener('click', () => {
+          unlockAudioAndSpeechOnGesture();
+          const currentQ = gameState.questions[gameState.currentIndex];
+          if (currentQ) {
+            playSoundEffect('click');
+            speakIndonesian(currentQ.target.speechPhrase, true);
+          }
+        });
+
+        // Play Again & Back to Home
+        document.getElementById('btn-play-again').addEventListener('click', () => {
+          unlockAudioAndSpeechOnGesture();
+          startGameSession(handTrackingState.fallbackMode);
+        });
+
+        const returnHome = () => {
+          gameState.isPlaying = false;
+          clearInterval(gameState.timerInterval);
+          stopAllVoiceOver();
+          resetDwellState();
+          switchScreen('screen-home');
+        };
+        document.getElementById('btn-back-home').addEventListener('click', returnHome);
+        document.getElementById('btn-logo-home').addEventListener('click', returnHome);
+
+        // Music Toggle Button
+        document.getElementById('btn-toggle-music').addEventListener('click', async () => {
+          gameConfig.musicEnabled = !gameConfig.musicEnabled;
+          document.getElementById('icon-music').textContent = gameConfig.musicEnabled ? '🎵' : '🔇';
+          document.getElementById('label-music').textContent = gameConfig.musicEnabled
+            ? 'Musik: Nyala'
+            : 'Musik: Mati';
+          if (gameConfig.musicEnabled && !musicStarted) {
+            await initAudioEngine();
+          }
+        });
+
+        // Teacher Modal Open / Close
+        const modalTeacher = document.getElementById('modal-teacher');
+        document.getElementById('btn-open-teacher').addEventListener('click', () => {
+          document.getElementById('set-level').value = String(gameConfig.level);
+          document.getElementById('set-question-count').value = String(gameConfig.questionCount);
+          document.getElementById('set-time-limit').value = String(gameConfig.timeLimit);
+          document.getElementById('set-dwell-time').value = String(gameConfig.dwellDuration);
+          document.getElementById('set-flight-speed').value = gameConfig.flightSpeed;
+          document.getElementById('set-voice-enabled').checked = gameConfig.voiceEnabled;
+          document.getElementById('set-music-enabled').checked = gameConfig.musicEnabled;
+          document.getElementById('set-camera-opacity').value = String(gameConfig.cameraOpacity);
+          document.getElementById('set-camera-opacity-val').textContent = `${gameConfig.cameraOpacity}%`;
+          renderTeacherLetterGrid();
+          renderHistoryTable();
+          modalTeacher.classList.remove('hidden');
+        });
+
+        // Live preview while dragging camera transparency slider
+        const cameraOpacitySlider = document.getElementById('set-camera-opacity');
+        const cameraOpacityVal = document.getElementById('set-camera-opacity-val');
+        cameraOpacitySlider.addEventListener('input', () => {
+          const val = parseInt(cameraOpacitySlider.value, 10);
+          gameConfig.cameraOpacity = val;
+          cameraOpacityVal.textContent = `${val}%`;
+          applyCameraOpacity();
+        });
+
+        document.getElementById('btn-close-teacher').addEventListener('click', () => {
+          modalTeacher.classList.add('hidden');
+        });
+
+        // Teacher Tabs
+        const tabSettingsBtn = document.getElementById('tab-settings-btn');
+        const tabHistoryBtn = document.getElementById('tab-history-btn');
+        const tabSettingsContent = document.getElementById('tab-settings-content');
+        const tabHistoryContent = document.getElementById('tab-history-content');
+
+        tabSettingsBtn.addEventListener('click', () => {
+          tabSettingsContent.classList.remove('hidden');
+          tabHistoryContent.classList.add('hidden');
+          tabSettingsBtn.className =
+            'px-4 py-2 rounded-t-xl bg-white text-sky-900 font-bold text-sm border-t-2 border-x-2 border-sky-200 cursor-pointer';
+          tabHistoryBtn.className =
+            'px-4 py-2 rounded-t-xl bg-sky-100/70 text-slate-600 hover:text-sky-900 font-bold text-sm cursor-pointer';
+        });
+
+        tabHistoryBtn.addEventListener('click', () => {
+          tabHistoryContent.classList.remove('hidden');
+          tabSettingsContent.classList.add('hidden');
+          tabHistoryBtn.className =
+            'px-4 py-2 rounded-t-xl bg-white text-sky-900 font-bold text-sm border-t-2 border-x-2 border-sky-200 cursor-pointer';
+          tabSettingsBtn.className =
+            'px-4 py-2 rounded-t-xl bg-sky-100/70 text-slate-600 hover:text-sky-900 font-bold text-sm cursor-pointer';
+          renderHistoryTable();
+        });
+
+        // Teacher Letter Bulk Select Buttons
+        document.getElementById('btn-select-basic-letters').addEventListener('click', () => {
+          gameConfig.selectedLetterIds = HIJAIYAH_LETTERS.filter((l) => l.basic).map((l) => l.id);
+          renderTeacherLetterGrid();
+        });
+
+        document.getElementById('btn-select-all-letters').addEventListener('click', () => {
+          gameConfig.selectedLetterIds = HIJAIYAH_LETTERS.map((l) => l.id);
+          renderTeacherLetterGrid();
+        });
+
+        // Clear History
+        document.getElementById('btn-clear-history').addEventListener('click', () => {
+          try {
+            localStorage.removeItem(HISTORY_STORAGE_KEY);
+          } catch (err) {}
+          renderHistoryTable();
+        });
+
+        // Save Teacher Settings
+        document.getElementById('btn-save-teacher').addEventListener('click', () => {
+          gameConfig.level = parseInt(document.getElementById('set-level').value, 10);
+          gameConfig.questionCount = parseInt(
+            document.getElementById('set-question-count').value,
+            10
+          );
+          gameConfig.timeLimit = parseInt(document.getElementById('set-time-limit').value, 10);
+          gameConfig.dwellDuration = parseInt(document.getElementById('set-dwell-time').value, 10);
+          gameConfig.flightSpeed = document.getElementById('set-flight-speed').value;
+          gameConfig.voiceEnabled = document.getElementById('set-voice-enabled').checked;
+          gameConfig.musicEnabled = document.getElementById('set-music-enabled').checked;
+          gameConfig.cameraOpacity = parseInt(
+            document.getElementById('set-camera-opacity').value,
+            10
+          );
+          applyCameraOpacity();
+
+          syncLevelPillsUI();
+          modalTeacher.classList.add('hidden');
+        });
+      }
+
+      // Initialize UI events & start animation loop on load
+      bindUIEvents();
+      window.addEventListener('load', () => {
+        resizeCanvases();
+        requestAnimationFrame(mainLoop);
+      });
+    })();
+  </script>
+</body>
+</html>
